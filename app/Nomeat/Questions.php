@@ -42,15 +42,30 @@ class Questions
         return $question;
     }
 
-    public function withdraw(LinkSession $session, int $id): void
+    /** @return bool false if it was already answered or closed */
+    public function withdraw(LinkSession $session, int $id): bool
     {
         $question = Question::where('link_session_id', $session->id)->find($id)
             ?? throw new NomeatException("Question #{$id} was not asked by this session.");
 
-        // Losing the race to an answer is fine: the answer is on its way
-        if (Question::whereKey($id)->whereNull('closed_at')->update(['closed_at' => now()])) {
-            $this->telegram->closeQuestion($question->refresh());
+        return $this->close($question);
+    }
+
+    /** Closes a question without an answer. The asking session is not woken: there is nothing for it to do. */
+    public function close(Question $question): bool
+    {
+        if (! Question::whereKey($question->id)->whereNull('closed_at')->update(['closed_at' => now()])) {
+            return false;
         }
+
+        $this->telegram->closeQuestion($question->refresh());
+
+        return true;
+    }
+
+    public function closeStale(): void
+    {
+        Question::whereNull('closed_at')->where('created_at', '<=', now()->subDays(config('nomeat.question_days')))->get()->each($this->close(...));
     }
 
     /** @return bool false if it was already closed */
@@ -78,7 +93,7 @@ class Questions
                 'sender_label' => $question->user->handle.' ('.$via.')',
                 'recipient_user_id' => $question->user_id,
                 'recipient_session_id' => $question->link_session_id,
-                'body' => "You asked: {$question->text}\nAnswer: {$answer}",
+                'body' => "Answer: {$answer}\nYou asked: {$question->text}",
                 'meta' => $question->thread_id ? ['about_thread' => (string) $question->thread_id] : null,
                 'from_human' => true,
                 'side' => 'from',

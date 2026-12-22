@@ -41,7 +41,7 @@ class Telegram
 
         $sent = $this->call('sendMessage', [
             'chat_id' => $question->user->telegram_id,
-            'text' => $this->text($question)."\n\nНажми кнопку или ответь на это сообщение текстом.",
+            'text' => $this->text($question)."\n\n".($question->options === [] ? 'Ответь на это сообщение текстом.' : 'Нажми кнопку или ответь на это сообщение текстом.'),
             'reply_markup' => ['inline_keyboard' => array_map(
                 fn (string $option, int $i) => [['text' => $option, 'callback_data' => "q:{$question->id}:{$i}"]],
                 $question->options, array_keys($question->options),

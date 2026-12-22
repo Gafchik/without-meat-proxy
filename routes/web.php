@@ -6,6 +6,9 @@ use App\Http\Controllers\Panel\PersonController;
 use App\Http\Controllers\Panel\QuestionController;
 use Illuminate\Support\Facades\Route;
 
+// Longer numbers do not fit the database, so they are simply not found
+Route::patterns(array_fill_keys(['id', 'userId', 'noteId'], '[0-9]{1,18}'));
+
 Route::redirect('/', '/groups');
 
 Route::middleware('guest')->group(function () {
@@ -23,24 +26,25 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
     Route::get('/groups', [GroupController::class, 'index']);
     Route::post('/groups', [GroupController::class, 'store']);
-    Route::get('/groups/{id}', [GroupController::class, 'show'])->whereNumber('id');
-    Route::put('/groups/{id}', [GroupController::class, 'update'])->whereNumber('id');
-    Route::put('/groups/{id}/visibility', [GroupController::class, 'visibility'])->whereNumber('id');
-    Route::delete('/groups/{id}', [GroupController::class, 'destroy'])->whereNumber('id');
-    Route::delete('/groups/{id}/members/{userId}', [GroupController::class, 'removeMember'])->whereNumber(['id', 'userId']);
+    Route::get('/groups/{id}', [GroupController::class, 'show']);
+    Route::put('/groups/{id}', [GroupController::class, 'update']);
+    Route::put('/groups/{id}/visibility', [GroupController::class, 'visibility']);
+    Route::delete('/groups/{id}', [GroupController::class, 'destroy']);
+    Route::delete('/groups/{id}/members/{userId}', [GroupController::class, 'removeMember']);
 
-    Route::post('/groups/{id}/notes', [GroupController::class, 'addNote'])->whereNumber('id');
-    Route::delete('/notes/{noteId}', [GroupController::class, 'removeNote'])->whereNumber('noteId');
+    Route::post('/groups/{id}/notes', [GroupController::class, 'addNote']);
+    Route::delete('/notes/{noteId}', [GroupController::class, 'removeNote']);
 
     Route::get('/questions', [QuestionController::class, 'index']);
-    Route::post('/questions/{id}/answer', [QuestionController::class, 'answer'])->whereNumber('id');
+    Route::post('/questions/{id}/answer', [QuestionController::class, 'answer']);
+    Route::delete('/questions/{id}', [QuestionController::class, 'close']);
     Route::post('/telegram', [QuestionController::class, 'connectTelegram']);
     Route::delete('/telegram', [QuestionController::class, 'disconnectTelegram']);
 
     Route::get('/people', [PersonController::class, 'index']);
     Route::post('/people', [PersonController::class, 'store']);
-    Route::post('/people/{id}/command', [PersonController::class, 'command'])->whereNumber('id');
-    Route::post('/people/{id}/panel', [PersonController::class, 'grantPanel'])->whereNumber('id');
-    Route::delete('/people/{id}/panel', [PersonController::class, 'revokePanel'])->whereNumber('id');
-    Route::delete('/people/{id}', [PersonController::class, 'disconnect'])->whereNumber('id');
+    Route::post('/people/{id}/command', [PersonController::class, 'command']);
+    Route::post('/people/{id}/panel', [PersonController::class, 'grantPanel']);
+    Route::delete('/people/{id}/panel', [PersonController::class, 'revokePanel']);
+    Route::delete('/people/{id}', [PersonController::class, 'disconnect']);
 });

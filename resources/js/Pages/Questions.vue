@@ -29,18 +29,19 @@ const connect = () => router.post('/telegram', {}, { preserveScroll: true, onFla
 
   <ul v-if="questions.length" class="space-y-3">
     <li v-for="question in questions" :key="question.id" class="card p-5">
-      <p class="muted">{{ question.session }}, {{ question.asked }}</p>
+      <p class="muted">{{ question.session }}, {{ question.asked }}<template v-if="!question.online">. Чат не в сети, ответ он получит, когда подключится</template></p>
       <p class="mt-2 break-words whitespace-pre-line">{{ question.text }}</p>
-      <div class="mt-4 flex flex-wrap gap-2">
+      <div v-if="question.options.length" class="mt-4 flex flex-wrap gap-2">
         <button
           v-for="(option, i) in question.options" :key="option" type="button" class="btn" :class="i ? 'btn-plain' : 'btn-main'"
           :disabled="busy === question.id" @click="answer(question, option)"
         >{{ option }}</button>
       </div>
       <form class="mt-3 flex gap-2" @submit.prevent="answer(question, own[question.id])">
-        <input v-model="own[question.id]" class="input" maxlength="2000" autocomplete="off" aria-label="Свой ответ" placeholder="Или ответь своими словами">
+        <input v-model="own[question.id]" class="input" maxlength="2000" autocomplete="off" aria-label="Свой ответ" :placeholder="question.options.length ? 'Или ответь своими словами' : 'Твой ответ'">
         <button class="btn btn-plain" :disabled="busy === question.id">Ответить</button>
       </form>
+      <button type="button" class="muted mt-3 hover:underline" :disabled="busy === question.id" @click="router.delete(`/questions/${question.id}`, { preserveScroll: true })">Закрыть без ответа</button>
     </li>
   </ul>
   <div v-else class="card p-8 text-center">

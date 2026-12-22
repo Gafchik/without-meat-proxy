@@ -52,6 +52,7 @@ class GroupController extends Controller
             'work' => fn () => app(Work::class)->activeIn($group)->get()->map(fn (Claim $claim) => [
                 'id' => $claim->id,
                 'who' => $claim->session->label(),
+                'online' => $this->presence->online($claim->session),
                 'about' => $claim->about,
                 'repo' => $claim->repo,
                 'branch' => $claim->branch,

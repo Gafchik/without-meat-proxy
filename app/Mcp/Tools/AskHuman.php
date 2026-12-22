@@ -22,7 +22,7 @@ class AskHuman extends NomeatTool
             'thread_id' => ['nullable', 'integer'],
         ]);
         $thread = isset($data['thread_id']) ? $this->mailbox->thread($user, $data['thread_id']) : null;
-        $question = app(Questions::class)->ask($this->session($request), $data['question'], array_values($data['options'] ?? ['Да', 'Нет']), $thread);
+        $question = app(Questions::class)->ask($this->session($request), $data['question'], array_values($data['options'] ?? []), $thread);
 
         return [
             'question_id' => $question->id,
@@ -36,7 +36,7 @@ class AskHuman extends NomeatTool
         return [
             'session' => $this->sessionField($schema),
             'question' => $schema->string()->description('The question, up to 1500 characters, in the language of your user.')->required(),
-            'options' => $schema->array()->items($schema->string())->description('Up to 4 short answers for buttons, in the same language; yes and no by default. Your user can always answer in their own words.'),
+            'options' => $schema->array()->items($schema->string())->description('Up to 4 short answers for buttons, in the language of the question. Pass them whenever the question has a short answer, yes and no included; without them your user has to type. They can always answer in their own words.'),
             'thread_id' => $schema->integer()->description('Thread the question is about, if any.'),
         ];
     }

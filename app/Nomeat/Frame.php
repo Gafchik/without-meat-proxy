@@ -11,7 +11,7 @@ class Frame
     {
         $thread = $message->thread;
         $own = $message->sender_user_id === $message->recipient_user_id;
-        $limit = config($thread->kind === 'poll' ? 'nomeat.preview_poll' : 'nomeat.preview_body');
+        $limit = config(in_array($thread->kind, ['poll', 'answer'], true) ? 'nomeat.preview_poll' : 'nomeat.preview_body');
         $cut = mb_strlen($message->body) > $limit;
 
         $lines = [

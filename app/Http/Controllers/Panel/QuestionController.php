@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
 use App\Models\Question;
+use App\Nomeat\Presence;
 use App\Nomeat\Questions;
 use App\Nomeat\Telegram;
 use Illuminate\Http\RedirectResponse;
@@ -14,11 +15,12 @@ use Inertia\Response;
 /** Decisions the signed-in person's own Claudes are waiting for. */
 class QuestionController extends Controller
 {
-    public function index(Request $request, Questions $questions, Telegram $telegram): Response
+    public function index(Request $request, Questions $questions, Telegram $telegram, Presence $presence): Response
     {
         $present = fn (Question $question) => [
             'id' => $question->id,
             'session' => $question->session->name,
+            'online' => $presence->online($question->session),
             'text' => $question->text,
             'options' => $question->options,
             'answer' => $question->answer,
@@ -40,6 +42,13 @@ class QuestionController extends Controller
         if (! $questions->answer($question, trim($data['answer']), 'web panel')) {
             return back()->withErrors(['answer' => 'Этот вопрос уже закрыт.']);
         }
+
+        return back();
+    }
+
+    public function close(Request $request, int $id, Questions $questions): RedirectResponse
+    {
+        $questions->close(Question::where('user_id', $request->user()->id)->findOrFail($id));
 
         return back();
     }

@@ -20,7 +20,7 @@ class Work
     public function claim(LinkSession $session, string $repo, array $paths, string $about, ?string $branch, ?string $group): array
     {
         $repo = $this->normalizeRepo($repo);
-        $paths = array_values(array_unique(array_filter(array_map($this->normalizePath(...), $paths), fn ($path) => $path !== '')));
+        $paths = array_values(array_unique(array_merge(...array_map(Paths::normalize(...), array_values($paths)))));
 
         if ($repo === '' || $paths === []) {
             throw new NomeatException('Give the repository and at least one file or folder, with paths from the root of the repository.');
@@ -30,9 +30,16 @@ class Work
             throw new NomeatException("Not announced: it seems to contain a secret ({$kind}). Remove it and try again.");
         }
 
-        $claim = Claim::updateOrCreate(['link_session_id' => $session->id, 'repo' => $repo], [
+        $group = $this->pickGroup($session, $group);
+
+        // An expired announcement is over, so a new one must not inherit its start
+        Claim::where('link_session_id', $session->id)->where('expires_at', '<=', now())->delete();
+        $current = Claim::where('link_session_id', $session->id)->get()->first(fn (Claim $own) => $this->sameRepo($own->repo, $repo));
+
+        $claim = Claim::updateOrCreate(['link_session_id' => $session->id, 'repo' => $current->repo ?? $repo], [
+            'repo' => $repo,
             'user_id' => $session->user_id,
-            'group_id' => $this->pickGroup($session, $group)?->id,
+            'group_id' => $group?->id,
             'branch' => $branch,
             'about' => $about,
             'paths' => $paths,
@@ -40,25 +47,24 @@ class Work
         ]);
 
         // Looked up after saving: of two simultaneous claims at least one sees the other
-        $conflicts = $this->visibleTo($session)->where('repo', $repo)->get()
-            ->filter(fn (Claim $other) => $this->overlap($paths, $other->paths) !== [])->values();
+        $conflicts = $this->visibleTo($session)->get()
+            ->filter(fn (Claim $other) => $this->sameRepo($other->repo, $repo) && $this->overlap($paths, $other->paths) !== [])->values();
 
         return ['claim' => $claim, 'conflicts' => $conflicts];
     }
 
     public function release(LinkSession $session, ?string $repo): int
     {
-        return Claim::where('link_session_id', $session->id)
-            ->when($repo, fn (Builder $q) => $q->where('repo', $this->normalizeRepo($repo)))
-            ->delete();
+        $ids = Claim::where('link_session_id', $session->id)->get()
+            ->filter(fn (Claim $claim) => $repo === null || $this->sameRepo($claim->repo, $this->normalizeRepo($repo)))->modelKeys();
+
+        return Claim::whereKey($ids)->delete();
     }
 
-    /** Paths of the first list that touch the second one: the same file, or a folder and something inside it. */
+    /** Paths of the first list that touch the second one: the same file, a folder and something inside it, or a pattern. */
     public function overlap(array $paths, array $others): array
     {
-        $inside = fn (string $a, string $b) => $a === $b || $b === '.' || str_starts_with($a, $b.'/');
-
-        return array_values(array_filter($paths, fn ($a) => array_any($others, fn ($b) => $inside($a, $b) || $inside($b, $a))));
+        return array_values(array_filter($paths, fn ($a) => array_any($others, fn ($b) => Paths::overlap($a, $b))));
     }
 
     /** @return Builder<Claim> */
@@ -94,21 +100,24 @@ class Work
         return $groups->first();
     }
 
-    /** "git@github.com:Acme/Shop.git", "acme/shop" and "shop" are the same repository. */
+    /** "git@github.com:Acme/Shop.git" and "acme/shop" become "acme/shop"; a folder on disk gives only its name. */
     private function normalizeRepo(string $repo): string
     {
-        $repo = preg_replace('/\.git$/', '', rtrim(mb_strtolower(trim($repo)), '/'));
+        $repo = preg_replace('/\.git$/', '', rtrim(mb_strtolower(trim(str_replace('\\', '/', $repo))), '/'));
 
-        return (string) last(preg_split('#[/:\\\\]#', $repo));
+        if (preg_match('#^(/|~|\.|[a-z]:/)#', $repo)) {
+            return basename($repo);
+        }
+
+        // Drops the host of an address together with any credentials in it
+        $repo = preg_replace(['#^[a-z+]+://[^/]*/#', '#^[^/]*@[^/:]*:#'], '', $repo);
+
+        return implode('/', array_slice(array_values(array_filter(explode('/', $repo), fn ($part) => $part !== '')), -2));
     }
 
-    private function normalizePath(string $path): string
+    /** "shop" may be any shop, but "acme/shop" and "other/shop" are different. */
+    private function sameRepo(string $a, string $b): bool
     {
-        // A line number may follow, as in OrderService.php:142
-        $path = preg_replace('/:\d+(-\d+)?$/', '', str_replace('\\', '/', trim($path)));
-        $path = trim(preg_replace('#^(\./)+#', '', $path), '/');
-
-        // A pattern covers its folder: app/Orders/** means app/Orders
-        return preg_replace('#/?\*.*$#', '', $path) ?: ($path === '' ? '' : '.');
+        return $a === $b || (basename($a) === basename($b) && ! (str_contains($a, '/') && str_contains($b, '/')));
     }
 }

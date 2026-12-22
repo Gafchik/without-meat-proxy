@@ -49,8 +49,8 @@ class ClaimWork extends NomeatTool
     {
         return [
             'session' => $this->sessionField($schema),
-            'repo' => $schema->string()->description('Repository: its git remote or name, not a path on this computer.')->required(),
-            'paths' => $schema->array()->items($schema->string())->description('Files or folders you are going to change, from the root of the repository. Be specific: a whole folder only if you really change much of it.')->required(),
+            'repo' => $schema->string()->description('Repository: its git remote or owner/name, not a path on this computer.')->required(),
+            'paths' => $schema->array()->items($schema->string())->description('Files or folders you are going to change, from the root of the repository, without a leading slash. Patterns like src/**/*.vue work. Be specific: a whole folder only if you really change much of it.')->required(),
             'about' => $schema->string()->description('What you are doing, in one phrase. People of the group will see it.')->required(),
             'branch' => $schema->string()->description('Branch.'),
             'group' => $schema->string()->description('Group to announce it in, if this session is in several.'),

@@ -16,9 +16,9 @@ class WithdrawQuestion extends NomeatTool
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate(['question_id' => ['required', 'integer']]);
-        app(Questions::class)->withdraw($this->session($request), $data['question_id']);
+        $closed = app(Questions::class)->withdraw($this->session($request), $data['question_id']);
 
-        return ['status' => 'Closed.'];
+        return ['status' => $closed ? 'Closed.' : 'It was already closed. If your user answered it, the answer comes as a [nomeat] message; if it differs from what they said here, ask them which one counts.'];
     }
 
     public function schema(JsonSchema $schema): array

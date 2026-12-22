@@ -79,7 +79,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <h2 class="mb-2 font-medium">Сейчас в работе</h2>
     <ul v-if="work.length" class="card divide-y divide-zinc-200 dark:divide-zinc-800">
       <li v-for="item in work" :key="item.id" class="p-5 text-sm">
-        <p><span class="font-medium">{{ item.who }}</span> {{ item.about }}</p>
+        <p><span class="font-medium">{{ item.who }}</span> {{ item.about }} <span v-if="!item.online" class="tag">чат не в сети</span></p>
         <p class="muted mt-1 break-all">{{ item.repo }}{{ item.branch ? `, ветка ${item.branch}` : '' }}: {{ item.paths.join(', ') }}</p>
       </li>
     </ul>

@@ -54,13 +54,24 @@ class Notes
      */
     public function forSession(LinkSession $session, bool $onlyNew): Collection
     {
+        $seen = $onlyNew ? ($session->notes_seen ?? []) : [];
         $notes = Note::with('group', 'author')
             ->whereIn('group_id', $this->groups->ofSession($session)->pluck('id'))
-            ->when($onlyNew, fn ($q) => $q->where('id', '>', $session->last_note_id))
-            ->orderBy('id')->get();
+            ->orderBy('id')->get()
+            ->filter(fn (Note $note) => $note->id > ($seen[$note->group_id] ?? 0))->values();
+
+        $session->update(['notes_seen' => $notes->pluck('id', 'group_id')->all() + $seen]);
+
+        return $notes;
+    }
+
+    /** @return Collection<int, Note> everything a session should know on entering a group */
+    public function onJoining(LinkSession $session, Group $group): Collection
+    {
+        $notes = $this->of($group);
 
         if ($notes->isNotEmpty()) {
-            $session->update(['last_note_id' => max($session->last_note_id, $notes->last()->id)]);
+            $session->update(['notes_seen' => [$group->id => $notes->last()->id] + ($session->notes_seen ?? [])]);
         }
 
         return $notes;

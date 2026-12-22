@@ -8,6 +8,8 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -30,4 +32,14 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('mcp') || $request->expectsJson(),
         );
+        // Open pages refresh themselves; when a group is gone, the page should leave too, not fill up with error windows
+        $exceptions->render(function (NotFoundHttpException $e, Request $request) {
+            if (! $request->header('X-Inertia') || ! $request->hasSession()) {
+                return null;
+            }
+
+            Inertia::flash('notice', 'Такой страницы больше нет, или у тебя нет к ней доступа.');
+
+            return redirect('/groups', 303);
+        });
     })->create();

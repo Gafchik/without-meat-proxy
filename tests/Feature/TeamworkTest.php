@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Mcp\NomeatServer;
 use App\Mcp\Tools\AskHuman;
 use App\Mcp\Tools\ClaimWork;
 use App\Mcp\Tools\Connect;
 use App\Mcp\Tools\Forget;
+use App\Mcp\Tools\JoinGroup;
 use App\Mcp\Tools\ListNotes;
 use App\Mcp\Tools\MeatCounterTool;
 use App\Mcp\Tools\ReleaseWork;
@@ -22,6 +24,7 @@ use App\Nomeat\Frame;
 use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
 use App\Nomeat\MeatCounter;
+use App\Nomeat\Paths;
 use App\Nomeat\Questions;
 use App\Nomeat\Telegram;
 use App\Nomeat\Waker;
@@ -305,5 +308,114 @@ class TeamworkTest extends TestCase
 
         $total = app(MeatCounter::class)->week($this->zhenya)['total'];
         $this->assertSame([1, 0, 'broccoli'], [$total['alone'], $total['with_human'], $total['level']]);
+    }
+
+    public function test_patterns_touch_only_what_they_can_match(): void
+    {
+        $touch = fn (string $a, string $b) => array_any(Paths::normalize($a), fn ($x) => array_any(Paths::normalize($b), fn ($y) => Paths::overlap($x, $y) && Paths::overlap($y, $x)));
+
+        foreach ([
+            ['*.md', 'docs/README.md'], ['**/A.php', 'app/Orders/A.php'], ['app/**/*.php', 'app/Orders'], ['app/**/*.php', 'app/A.php'],
+            ['app/Orders/**', 'app/Orders/A.php'], ['src/*.{js,vue}', 'src/App.vue'], ['*.md', '.'], ['**', 'app'],
+            ['app/*.php', 'app/Order*.php'], ['app/Users/../Orders/A.php:12', './app/Orders/A.php'], ['app/[id]/page.tsx', 'app/[id]'],
+        ] as [$a, $b]) {
+            $this->assertTrue($touch($a, $b), "{$a} и {$b}");
+        }
+
+        foreach ([
+            ['*.md', 'app/Orders/A.php'], ['**/B.php', 'app/Orders/A.php'], ['*.md', 'app'], ['app/Orders/*.vue', 'app/Orders/A.php'],
+            ['src/*.{js,vue}', 'src/a.css'], ['app/*.php', 'app/*.vue'], ['app/*.php', 'tests/*.php'], ['app/*.php', 'tests'],
+        ] as [$a, $b]) {
+            $this->assertFalse($touch($a, $b), "{$a} и {$b}");
+        }
+    }
+
+    public function test_paths_outside_the_repository_are_refused_and_not_ignored(): void
+    {
+        foreach (['/Users/x/shop/app/A.php', '~/shop/app', 'C:\\shop\\app', '../other/A.php', str_repeat('{a,b}', 20)] as $path) {
+            $this->claim($this->zhenya, 'api', [$path])->assertHasErrors();
+        }
+        $this->assertSame(0, Claim::count());
+    }
+
+    public function test_repositories_are_told_apart_by_owner(): void
+    {
+        $this->claim($this->zhenya, 'api', ['app'], ['repo' => 'https://user:pass@github.com/Acme/Shop.git'])->assertOk();
+        $this->assertSame('acme/shop', Claim::sole()->repo);
+
+        foreach (['acme/shop', 'shop', 'git@github.com:acme/shop.git', 'ssh://git@github.com:22/acme/shop', '/home/vlad/shop'] as $repo) {
+            $this->claim($this->vlad, 'ревью', ['app'], ['repo' => $repo])->assertSee('женя/api');
+        }
+        // Naming the same repository differently keeps one announcement
+        $this->assertSame(2, Claim::count());
+        $this->claim($this->vlad, 'ревью', ['app'], ['repo' => 'other/shop'])->assertSee('"conflicts":[]');
+        $this->tool($this->zhenya, ReleaseWork::class, ['session' => 'api', 'repo' => 'shop'])->assertSee('"released":1');
+    }
+
+    public function test_expired_work_starts_anew(): void
+    {
+        $this->claim($this->zhenya, 'api', ['app']);
+        $this->travel(2)->days();
+        $this->claim($this->zhenya, 'api', ['app']);
+        $this->assertTrue(Claim::sole()->created_at->isToday());
+    }
+
+    public function test_long_question_does_not_push_the_answer_out(): void
+    {
+        $this->tool($this->zhenya, AskHuman::class, ['session' => 'api', 'question' => str_repeat('я', 1500)])->assertOk();
+        $answer = str_repeat('д', 1990).' конец';
+        app(Questions::class)->answer(Question::sole(), $answer, 'web panel');
+
+        $frame = Frame::message(app(Mailbox::class)->pendingFor($this->api)->sole());
+        $this->assertStringContainsString("│ Answer: {$answer}\n│ You asked: я", $frame);
+        $this->assertStringNotContainsString('Text is cut', $frame);
+    }
+
+    public function test_questions_can_be_closed_without_an_answer(): void
+    {
+        $this->tool($this->zhenya, AskHuman::class, ['session' => 'api', 'question' => 'Мержить?']);
+        $this->tool($this->vlad, AskHuman::class, ['session' => 'ревью', 'question' => 'чужой?']);
+        [$mine, $other] = Question::orderBy('id')->get()->all();
+        $this->assertSame([], $mine->options);
+
+        $this->actingAs($this->zhenya)->delete("/questions/{$other->id}")->assertNotFound();
+        $this->delete("/questions/{$mine->id}")->assertRedirect();
+        $this->assertNotNull($mine->fresh()->closed_at);
+        $this->assertSame(0, Message::count());
+        $this->tool($this->zhenya, WithdrawQuestion::class, ['session' => 'api', 'question_id' => $mine->id])->assertSee('already closed');
+
+        $this->travel(6)->days();
+        app(Questions::class)->closeStale();
+        $this->assertNull($other->fresh()->closed_at);
+        $this->travel(2)->days();
+        app(Questions::class)->closeStale();
+        $this->assertNotNull($other->fresh()->closed_at);
+    }
+
+    public function test_older_notes_of_a_group_entered_later_still_arrive(): void
+    {
+        $orbita = app(Groups::class)->create($this->vlad, 'orbita', '2222', false);
+        $this->tool($this->vlad, Remember::class, ['group' => 'orbita', 'text' => 'старая заметка']);
+        $this->tool($this->zhenya, Remember::class, ['group' => 'mobius', 'text' => 'новая заметка']);
+        $duty = app(Mailbox::class)->connect($this->zhenya, 'дежурный', null, null, false);
+        $again = fn () => $this->tool($this->zhenya, Connect::class, ['name' => 'дежурный', 'session_key' => $duty['key']]);
+
+        $again()->assertSee('новая заметка')->assertDontSee('старая заметка');
+        $orbita->members()->attach($this->zhenya);
+        $again()->assertSee('старая заметка')->assertDontSee('новая заметка');
+        $again()->assertDontSee('заметка');
+
+        // Notes received on joining are not repeated either
+        $api = app(Mailbox::class)->connect($this->zhenya, 'api', null, null, true);
+        $this->tool($this->zhenya, JoinGroup::class, ['session' => 'api', 'group' => 'orbita'])->assertSee('старая заметка');
+        $this->tool($this->zhenya, Connect::class, ['name' => 'api', 'session_key' => $api['key']])->assertDontSee('старая заметка');
+    }
+
+    public function test_page_of_a_missing_group_leads_back_to_the_list(): void
+    {
+        $this->actingAs($this->zhenya)->get('/groups/99999')->assertNotFound();
+        $this->get('/groups/'.str_repeat('9', 30))->assertNotFound();
+        $this->get('/groups/99999', ['X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request())])
+            ->assertStatus(303)->assertRedirect('/groups');
     }
 }

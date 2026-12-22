@@ -9,9 +9,11 @@ const page = usePage()
 usePoll(15000, { only: ['waiting'] })
 const secret = ref(null)
 const showSecret = ref(false)
+const notice = ref(null)
 
 // Tokens and setup links arrive once, as flash data, and live only in this dialog
 onUnmounted(router.on('flash', ({ detail }) => {
+  if (detail.flash.notice) notice.value = detail.flash.notice
   if (!detail.flash.secret) return
   secret.value = detail.flash.secret
   showSecret.value = true
@@ -36,7 +38,13 @@ onUnmounted(router.on('flash', ({ detail }) => {
     </div>
   </header>
 
-  <main class="mx-auto max-w-4xl px-4 py-8"><slot /></main>
+  <main class="mx-auto max-w-4xl px-4 py-8">
+    <div v-if="notice" role="status" class="card mb-6 flex items-center gap-3 p-4 text-sm">
+      <span class="flex-1">{{ notice }}</span>
+      <button type="button" class="btn btn-plain -my-1.5" @click="notice = null">Понятно</button>
+    </div>
+    <slot />
+  </main>
 
   <Modal v-model="showSecret" :title="secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : `Команда для подключения: ${secret?.handle}`">
     <div class="space-y-4">

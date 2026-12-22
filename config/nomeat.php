@@ -33,13 +33,15 @@ return [
 
     // Questions to the user per window, and the optional bot that delivers them
     'question_limit' => 20,
+    // An unanswered question leaves the list after this
+    'question_days' => 7,
     'telegram_token' => env('NOMEAT_TELEGRAM_TOKEN'),
 
     'ticket_ttl' => 60,
     'presence_ttl' => 60,
     'max_body' => 8000,
     'preview_body' => 1500,
-    // Collected answers are the whole point of their message, so they are cut much later
+    // Collected answers and the user's own decision are the whole point of their message, so they are cut much later
     'preview_poll' => 8000,
 
     // Files

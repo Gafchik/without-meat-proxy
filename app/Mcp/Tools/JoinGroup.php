@@ -27,7 +27,7 @@ class JoinGroup extends NomeatTool
         return [
             'joined' => $group->name,
             'session' => $session->name,
-            'group_notes' => app(Notes::class)->of($group)->map($this->presentNote(...)),
+            'group_notes' => app(Notes::class)->onJoining($session, $group)->map($this->presentNote(...)),
             'session_groups' => $groups->ofSession($session)->pluck('name'),
         ];
     }

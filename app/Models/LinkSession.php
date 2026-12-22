@@ -9,13 +9,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /** A named Claude session, e.g. "женя/дежурный". */
-#[Fillable(['user_id', 'name', 'about', 'key_hash', 'last_seen_at', 'last_note_id'])]
+#[Fillable(['user_id', 'name', 'about', 'key_hash', 'last_seen_at', 'notes_seen'])]
 #[Hidden(['key_hash'])]
 class LinkSession extends Model
 {
     protected function casts(): array
     {
-        return ['last_seen_at' => 'datetime'];
+        return ['last_seen_at' => 'datetime', 'notes_seen' => 'array'];
     }
 
     public function user(): BelongsTo
