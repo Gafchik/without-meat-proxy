@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\Notes;
+use App\Nomeat\Signatures;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -27,6 +28,7 @@ class JoinGroup extends NomeatTool
         return [
             'joined' => $group->name,
             'session' => $session->name,
+            'your_user_is_called' => app(Signatures::class)->in($group)[$user->id],
             'group_notes' => app(Notes::class)->onJoining($session, $group)->map($this->presentNote(...)),
             'session_groups' => $groups->ofSession($session)->pluck('name'),
         ];

@@ -2,6 +2,8 @@
 
 namespace App\Mcp\Tools;
 
+use App\Models\Group;
+use App\Models\LinkSession;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\NomeatException;
@@ -12,7 +14,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('set_signature')]
-#[Description('Changes how your user is called in one group («в mobius подпиши меня как Женя, бэкенд»), or their general name, used in groups without a signature. Their address, the handle, stays the same. Only people of that group see the signature. Call it only when your user asks.')]
+#[Description('Changes how your user is called in a group («подпиши меня как Женя бэкендер», «в mobius подпиши меня как…»). Without a group it means the one this session is in. Their address, the handle, stays the same, and only people of that group see the signature. With everywhere=true it changes the general name, used in groups without a signature. Call it only when your user asks.')]
 class SetSignature extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -20,14 +22,18 @@ class SetSignature extends NomeatTool
         $data = $request->validate([
             'group' => ['nullable', 'string', 'max:40'],
             'text' => ['nullable', 'string', 'max:200'],
+            'everywhere' => ['nullable', 'boolean'],
         ]);
+        $session = $this->session($request);
         $signatures = app(Signatures::class);
-        $group = isset($data['group']) ? app(Groups::class)->ofUser($user, $data['group']) : null;
+        $everywhere = $data['everywhere'] ?? false;
         $text = trim($data['text'] ?? '') ?: null;
 
-        if ($text === null && $group === null) {
-            throw new NomeatException('Give the new general name in text, or name the group whose signature should be removed.');
+        if ($everywhere && ($text === null || isset($data['group']))) {
+            throw new NomeatException('everywhere=true changes the general name: it needs text and goes without group.');
         }
+
+        $group = $everywhere ? null : $this->group($session, $data['group'] ?? null);
 
         match ($text === null ? null : $signatures->problem($user, $group, $text)) {
             'format' => throw new NomeatException('Up to 60 characters: letters, digits, spaces and , . & + _ -, starting with a letter or digit.'),
@@ -42,11 +48,26 @@ class SetSignature extends NomeatTool
         ];
     }
 
+    private function group(LinkSession $session, ?string $name): Group
+    {
+        if ($name !== null) {
+            return app(Groups::class)->ofUser($session->user, $name);
+        }
+
+        $groups = app(Groups::class)->ofSession($session);
+
+        return $groups->count() === 1 ? $groups->first() : throw new NomeatException($groups->isEmpty()
+            ? 'This session is not in any group. Ask your user which group they mean, or whether to change their general name with everywhere=true.'
+            : 'This session is in several groups: "'.$groups->pluck('name')->implode('", "').'". Ask your user which one they mean and repeat with group.');
+    }
+
     public function schema(JsonSchema $schema): array
     {
         return [
-            'group' => $schema->string()->description('Name of the group. Leave it out only if your user wants to change their general name; if that is not clear, ask.'),
-            'text' => $schema->string()->description('The new signature or name, as your user said it. Leave it out to remove the signature of the group.'),
+            'session' => $this->sessionField($schema),
+            'text' => $schema->string()->description('The new signature or name, exactly as your user said it. Leave it out to remove the signature.'),
+            'group' => $schema->string()->description('Name of the group, if your user named one. Leave it out otherwise.'),
+            'everywhere' => $schema->boolean()->description('true only if your user wants to change their general name and not the signature in a group.'),
         ];
     }
 }

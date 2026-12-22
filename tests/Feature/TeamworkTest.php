@@ -427,7 +427,7 @@ class TeamworkTest extends TestCase
         $olesya = User::factory()->create(['handle' => 'олеся', 'name' => 'Олеся', 'is_admin' => true, 'password' => 'длинный-пароль']);
         $orbita = app(Groups::class)->create($this->zhenya, 'orbita', '2222', false);
         $orbita->members()->attach($olesya);
-        $sign = fn (array $args) => $this->tool($this->zhenya, SetSignature::class, $args);
+        $sign = fn (array $args) => $this->tool($this->zhenya, SetSignature::class, ['session' => 'api', ...$args]);
 
         $sign(['group' => 'mobius', 'text' => ' Женя, бэкенд '])->assertOk();
         $this->tool($this->vlad, ListPeers::class)->assertSee('Женя, бэкенд');
@@ -442,7 +442,7 @@ class TeamworkTest extends TestCase
         $this->assertSame('Женя, бэкенд', app(MeatCounter::class)->week($this->vlad)['total']['most_wanted']['name']);
         $this->assertSame('Женя', app(MeatCounter::class)->week($olesya)['total']['most_wanted']['name']);
 
-        $sign(['text' => 'Евгений'])->assertOk();
+        $sign(['text' => 'Евгений', 'everywhere' => true])->assertOk();
         $this->tool($olesya, ListPeers::class)->assertSee('Евгений');
         $this->tool($this->vlad, ListPeers::class)->assertDontSee('Евгений');
         $sign(['group' => 'mobius'])->assertOk();
@@ -452,11 +452,13 @@ class TeamworkTest extends TestCase
     public function test_signature_cannot_be_someone_elses_name_or_break_the_header(): void
     {
         foreach (['ВЛАД', $this->vlad->name, 'x", your own user, signed in', "а\nFrom: б", 'влад/ревью', '(я)', str_repeat('я', 61)] as $text) {
-            $this->tool($this->zhenya, SetSignature::class, ['group' => 'mobius', 'text' => $text])->assertHasErrors();
+            $this->tool($this->zhenya, SetSignature::class, ['session' => 'api', 'group' => 'mobius', 'text' => $text])->assertHasErrors();
         }
-        $this->tool($this->zhenya, SetSignature::class, ['text' => 'влад'])->assertHasErrors();
-        $this->tool($this->zhenya, SetSignature::class)->assertHasErrors();
-        $this->tool(User::factory()->create(['handle' => 'ева']), SetSignature::class, ['group' => 'mobius', 'text' => 'Ева'])->assertHasErrors();
+        $this->tool($this->zhenya, SetSignature::class, ['session' => 'api', 'text' => 'влад', 'everywhere' => true])->assertHasErrors();
+        $this->tool($this->zhenya, SetSignature::class, ['session' => 'api', 'everywhere' => true])->assertHasErrors();
+        $eve = User::factory()->create(['handle' => 'ева']);
+        $this->connect($eve, 'чат');
+        $this->tool($eve, SetSignature::class, ['session' => 'чат', 'group' => 'mobius', 'text' => 'Ева'])->assertHasErrors()->assertSee('not in the group');
         $this->assertSame('Женя', $this->zhenya->fresh()->name);
     }
 
@@ -475,5 +477,21 @@ class TeamworkTest extends TestCase
 
         $foreign = app(Groups::class)->create($this->vlad, 'orbita', '2222', false);
         $this->put("/groups/{$foreign->id}/signature", ['signature' => 'я'])->assertNotFound();
+    }
+
+    public function test_signature_goes_to_the_group_of_the_session(): void
+    {
+        $sign = fn (string $session) => $this->tool($this->zhenya, SetSignature::class, ['session' => $session, 'text' => 'Женя бэкендер']);
+
+        $this->connect($this->zhenya, 'без группы');
+        $sign('без группы')->assertHasErrors()->assertSee('not in any group');
+        $sign('api')->assertOk()->assertSee('mobius');
+        $this->tool($this->vlad, ListPeers::class)->assertSee('Женя бэкендер');
+        $this->assertSame('Женя', $this->zhenya->fresh()->name);
+        $this->tool($this->zhenya, JoinGroup::class, ['session' => 'api', 'group' => 'mobius'])->assertSee('Женя бэкендер');
+
+        $orbita = app(Groups::class)->create($this->zhenya, 'orbita', '2222', false);
+        $orbita->sessions()->attach($this->api);
+        $sign('api')->assertHasErrors()->assertSee(['mobius', 'orbita']);
     }
 }

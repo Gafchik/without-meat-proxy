@@ -187,7 +187,7 @@ try {
   await until(() => /your own user, signed in/.test(next.frames.at(-1)) && /Answer: Мержи/.test(next.frames.at(-1)), 'ответ хозяина')
   step('решение хозяина вернулось в спросивший чат')
 
-  await a('set_signature', { group: G, text: 'Аня, бэкенд' })
+  await a('set_signature', { session: 'ревью', text: 'Аня, бэкенд' })
   assert.equal((await b('list_peers')).groups.find(g => g.group === G).people[0].name, 'Аня, бэкенд')
   await a('send_message', { session: 'ревью', to: `${B}/api`, text: 'с подписью' })
   await until(() => /signs as "Аня, бэкенд"/.test(next.frames.at(-1)), 'сообщение с подписью')
