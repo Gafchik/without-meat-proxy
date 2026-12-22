@@ -1,5 +1,5 @@
 // End-to-end check against running containers: node tests/e2e/run.mjs
-// Creates two temporary people and removes them (with their threads) at the end.
+// Creates three temporary people and removes them (with their threads) at the end.
 import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
@@ -11,7 +11,7 @@ const MCP = process.env.NOMEAT_MCP ?? 'http://127.0.0.1:8090/mcp'
 const artisan = (...args) => execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'artisan', ...args], { encoding: 'utf8' }).trim()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const run = Date.now().toString(36)
-const [A, B, G] = [`e2ea${run}`, `e2eb${run}`, `e2eg${run}`]
+const [A, B, C, G] = [`e2ea${run}`, `e2eb${run}`, `e2ec${run}`, `e2eg${run}`]
 
 async function until(check, what, ms = 8000) {
   const end = Date.now() + ms
@@ -193,6 +193,24 @@ try {
   await until(() => /signs as "Аня, бэкенд"/.test(next.frames.at(-1)), 'сообщение с подписью')
   step('подпись группы видна в списке и в сообщении')
 
+  // Management: nothing without panel access, then an invitation all the way to a working key
+  assert.match((await a('create_group', { name: `${G}x` })).error, /web panel/)
+  artisan('nomeat:admin', A)
+  const guest = await a('add_person', { handle: C, groups: [G] })
+  assert.match(guest.link, /\/connect\/\w{48}$/)
+  assert.ok((await a('send_message', { session: 'ревью', to: B, text: guest.link })).error)
+  const page = await fetch(guest.link)
+  const cookies = page.headers.getSetCookie().map(x => x.split(';')[0])
+  const xsrf = decodeURIComponent(cookies.find(x => x.startsWith('XSRF-TOKEN=')).slice(11))
+  const shown = await fetch(guest.link, { method: 'POST', headers: { Cookie: cookies.join('; '), 'X-XSRF-TOKEN': xsrf, Referer: guest.link } })
+  const key = (await shown.text()).match(/Bearer (\d+(?:\||\\u007C)\w+)/)[1].replace('\\u007C', '|')
+  const c = caller(key)
+  assert.deepEqual((await c('list_peers')).groups.map(g => g.group), [G])
+  assert.match((await a('remove_from_group', { group: G, handle: C })).status, /Nothing/)
+  assert.equal((await a('remove_from_group', { group: G, handle: C, confirm: true })).removed, C)
+  assert.deepEqual((await c('list_peers')).groups, [])
+  step('Клод админа пригласил человека по ссылке и убрал его из группы')
+
   const meat = (await a('meat_counter')).groups.find(g => g.group === G)
   assert.ok(meat.alone > 0 && meat.with_human > 0 && meat.level, JSON.stringify(meat))
   step(`счётчик мяса считает: ${meat.alone} без человека, ${meat.with_human} с ним, ${meat.level}`)
@@ -218,5 +236,5 @@ try {
   for (const l of [review, next, burst]) l.ws.close()
   console.log('\nВсё прошло.')
 } finally {
-  artisan('tinker', `--execute=App\\Models\\Attachment::whereIn('user_id', App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->select('id'))->get()->each(function ($f) { app(App\\Nomeat\\Files::class)->disk()->delete($f->path()); $f->delete(); }); App\\Models\\Group::where('name', '${G}')->delete(); App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->get()->each(function ($u) { $u->tokens()->delete(); $u->delete(); });`)
+  artisan('tinker', `--execute=App\\Models\\Attachment::whereIn('user_id', App\\Models\\User::whereIn('handle', ['${A}', '${B}', '${C}'])->select('id'))->get()->each(function ($f) { app(App\\Nomeat\\Files::class)->disk()->delete($f->path()); $f->delete(); }); App\\Models\\Group::where('name', '${G}')->delete(); App\\Models\\User::whereIn('handle', ['${A}', '${B}', '${C}'])->get()->each(function ($u) { $u->tokens()->delete(); $u->delete(); });`)
 }

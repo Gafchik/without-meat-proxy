@@ -4,7 +4,7 @@ import { createApp, h } from 'vue'
 import Layout from './Components/Layout.vue'
 
 const pages = import.meta.glob('./Pages/*.vue', { eager: true })
-const outside = ['Login', 'Setup']
+const outside = ['Login', 'Setup', 'Connect']
 
 createInertiaApp({
   title: title => (title ? `${title} · nomeat` : 'nomeat'),

@@ -13,6 +13,8 @@ class SecretScanner
         'AWS key' => '/\b(AKIA|ASIA)[A-Z0-9]{16}\b/',
         'Slack token' => '/\bxox[abprs]-[A-Za-z0-9-]{10,}/',
         'JWT' => '/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/',
+        'nomeat key' => '/\b\d+\|[A-Za-z0-9]{40,}/',
+        'one-time nomeat link' => '#/(connect|setup)/[A-Za-z0-9]{48}#',
         'Laravel app key' => '/\bbase64:[A-Za-z0-9+\/]{43}=/',
         '.env line with a password or key' => '/^[ \t]*[A-Z][A-Z0-9_]*(PASSWORD|SECRET|TOKEN|API_KEY)[ \t]*=[ \t]*[^\s$<*{]{6,}/m',
     ];

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Panel\AuthController;
+use App\Http\Controllers\Panel\ConnectController;
 use App\Http\Controllers\Panel\GroupController;
 use App\Http\Controllers\Panel\PersonController;
 use App\Http\Controllers\Panel\QuestionController;
@@ -19,6 +20,8 @@ Route::middleware('guest')->group(function () {
 Route::middleware('throttle:20,1')->group(function () {
     Route::get('/setup/{token}', [AuthController::class, 'setup']);
     Route::post('/setup/{token}', [AuthController::class, 'savePassword']);
+    Route::get('/connect/{code}', [ConnectController::class, 'show']);
+    Route::post('/connect/{code}', [ConnectController::class, 'reveal']);
 });
 
 Route::middleware(['auth', 'admin'])->group(function () {

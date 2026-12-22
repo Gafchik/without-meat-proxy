@@ -92,6 +92,13 @@ class Groups
             ?? throw new NomeatException("Your user is not in the group \"{$name}\". Check list_groups; to join, use join_group.");
     }
 
+    public function owned(User $user, string $name): Group
+    {
+        $group = $this->ofUser($user, $name);
+
+        return $group->owner_id === $user->id ? $group : throw new NomeatException("Only the creator of the group \"{$group->name}\" can do this, and that is not your user.");
+    }
+
     /** @return Collection<int, Group> */
     public function ofSession(LinkSession $session): Collection
     {

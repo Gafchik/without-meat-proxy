@@ -45,8 +45,8 @@ class Questions
     /** @return bool false if it was already answered or closed */
     public function withdraw(LinkSession $session, int $id): bool
     {
-        $question = Question::where('link_session_id', $session->id)->find($id)
-            ?? throw new NomeatException("Question #{$id} was not asked by this session.");
+        $question = Question::where('user_id', $session->user_id)->find($id)
+            ?? throw new NomeatException("There is no question #{$id} from the sessions of your user. Check list_questions.");
 
         return $this->close($question);
     }
