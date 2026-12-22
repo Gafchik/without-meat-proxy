@@ -10,7 +10,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('ask_everyone')]
-#[Description('Asks one question to everyone at once: every Claude checks on its side, and all answers come back to you as a single message when everybody has answered or time runs out. Call it only when your user asks to ask everyone. It interrupts every recipient, so for one person use send_message. Make the question answerable without your conversation: what exactly to check, where, and what counts as a yes. Write in the language your user uses.')]
+#[Description('Asks one question to everyone in a group at once: every Claude checks on its side, and all answers come back to you as a single message when everybody has answered or time runs out. Call it only when your user asks to ask everyone. It interrupts every recipient, so for one person use send_message. Make the question answerable without your conversation: what exactly to check, where, and what counts as a yes. Write in the language your user uses.')]
 class AskEveryone extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -19,6 +19,7 @@ class AskEveryone extends NomeatTool
             'question' => ['required', 'string', 'max:'.config('nomeat.max_body')],
             'subject' => ['nullable', 'string', 'max:200'],
             'audience' => ['nullable', Rule::in(['people', 'my_sessions'])],
+            'group' => ['nullable', 'string', 'max:40'],
             'wait_minutes' => ['nullable', 'integer', 'between:1,1440'],
             'from_human' => ['nullable', 'boolean'],
         ]);
@@ -31,10 +32,12 @@ class AskEveryone extends NomeatTool
             ($data['audience'] ?? 'people') === 'people',
             $data['wait_minutes'] ?? config('nomeat.poll_minutes'),
             $data['from_human'] ?? false,
+            $data['group'] ?? null,
         );
 
         return [
             'thread_id' => $poll->id,
+            'group' => $poll->group?->name,
             'asked' => $poll->questions()->count(),
             'closes_at' => $poll->closes_at->toIso8601String(),
             'next' => 'Do not wait or poll. The answers will arrive as one [nomeat] message. If your user wants what is there so far, call set_status with this thread_id and status=closed.',
@@ -47,8 +50,9 @@ class AskEveryone extends NomeatTool
             'session' => $this->sessionField($schema),
             'question' => $schema->string()->description('The question, up to 8000 characters.')->required(),
             'subject' => $schema->string()->description('Subject in a few words.'),
-            'audience' => $schema->string()->enum(['people', 'my_sessions'])->description('people (default): all other people, through their dispatchers. my_sessions: other sessions of your user that are online, except the dispatcher.'),
+            'audience' => $schema->string()->enum(['people', 'my_sessions'])->description('people (default): all other people of one group, through their dispatchers. my_sessions: other sessions of your user that are online, except the dispatcher.'),
             'wait_minutes' => $schema->integer()->description('How long to wait for answers, '.config('nomeat.poll_minutes').' by default.'),
+            'group' => $this->groupField($schema),
             ...$this->metaFields($schema),
             'from_human' => $this->humanField($schema),
         ];

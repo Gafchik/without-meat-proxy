@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Http\Controllers\Panel;
+
+use App\Http\Controllers\Controller;
+use App\Models\Group;
+use App\Models\LinkSession;
+use App\Models\User;
+use App\Nomeat\Groups;
+use App\Nomeat\Presence;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/** People see only their own groups here, and only the creator manages one. */
+class GroupController extends Controller
+{
+    public function __construct(private Groups $groups, private Presence $presence) {}
+
+    public function index(Request $request): Response
+    {
+        return Inertia::render('Groups', [
+            'groups' => fn () => $request->user()->groups()->withCount('members')->orderBy('name')->get()
+                ->map(fn (Group $group) => [
+                    ...$this->summary($group, $request->user()),
+                    'people' => $group->members_count,
+                    'online' => $this->groups->sessionsIn($group)->filter($this->presence->online(...))->count(),
+                ]),
+        ]);
+    }
+
+    public function show(Request $request, int $id): Response
+    {
+        $group = $this->visible($request, $id);
+
+        return Inertia::render('Group', [
+            'group' => fn () => $this->summary($group, $request->user()),
+            'members' => function () use ($group) {
+                $sessions = $this->groups->sessionsIn($group)->groupBy('user_id');
+
+                return $group->members()->orderBy('handle')->get()->map(fn (User $user) => [
+                    'id' => $user->id,
+                    'handle' => $user->handle,
+                    'name' => $user->name,
+                    'is_owner' => $user->id === $group->owner_id,
+                    'sessions' => $sessions->get($user->id, collect())->map(fn (LinkSession $session) => [
+                        'name' => $session->name,
+                        'about' => $session->about,
+                        'online' => $this->presence->online($session),
+                        'last_seen' => $session->last_seen_at?->diffForHumans(),
+                    ])->values(),
+                ]);
+            },
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $request->merge(['name' => mb_strtolower(trim((string) $request->input('name')))]);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'regex:'.Groups::NAME, Rule::unique('groups', 'name')],
+            ...$this->accessRules(),
+        ], [
+            'name.required' => 'Придумай название.',
+            'name.unique' => 'Такое название уже занято.',
+            'name.*' => 'До 40 символов: буквы, цифры, пробел, точка, дефис, подчёркивание.',
+            ...$this->accessMessages(),
+        ]);
+
+        $group = $this->groups->create($request->user(), $data['name'], $data['password'] ?? null, $request->boolean('listed'));
+
+        return redirect("/groups/{$group->id}");
+    }
+
+    public function update(Request $request, int $id): RedirectResponse
+    {
+        $group = $this->managed($request, $id);
+        $data = $request->validate($this->accessRules(), $this->accessMessages());
+        $this->groups->setAccess($group, $data['password'] ?? null, $request->boolean('listed'));
+
+        return back();
+    }
+
+    /** Changes only the visibility and keeps the current password. */
+    public function visibility(Request $request, int $id): RedirectResponse
+    {
+        $group = $this->managed($request, $id);
+        $group->update(['listed' => $request->boolean('listed') || $group->password === null]);
+
+        return back();
+    }
+
+    public function removeMember(Request $request, int $id, int $userId): RedirectResponse
+    {
+        $group = $this->managed($request, $id);
+        abort_if($userId === $group->owner_id, 422);
+        $this->groups->remove($group, $group->members()->findOrFail($userId));
+
+        return back();
+    }
+
+    public function destroy(Request $request, int $id): RedirectResponse
+    {
+        $this->managed($request, $id)->delete();
+
+        return redirect('/groups');
+    }
+
+    /** @return array<string, mixed> */
+    private function summary(Group $group, User $viewer): array
+    {
+        return [
+            'id' => $group->id,
+            'name' => $group->name,
+            'has_password' => $group->password !== null,
+            'listed' => $group->listed,
+            'is_mine' => $group->owner_id === $viewer->id,
+        ];
+    }
+
+    // 404 rather than 403: outsiders should not learn that a group exists
+    private function visible(Request $request, int $id): Group
+    {
+        return $request->user()->groups()->findOrFail($id);
+    }
+
+    private function managed(Request $request, int $id): Group
+    {
+        return Group::where('owner_id', $request->user()->id)->findOrFail($id);
+    }
+
+    private function accessRules(): array
+    {
+        return ['password' => ['nullable', 'string', 'min:4', 'max:200'], 'listed' => ['boolean']];
+    }
+
+    private function accessMessages(): array
+    {
+        return ['password.*' => 'Пароль: от 4 до 200 символов.'];
+    }
+}

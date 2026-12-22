@@ -19,7 +19,7 @@ class Frame
             'From: '.$message->sender_label.match (true) {
                 $thread->kind === 'poll' => ' (answers to your question to everyone)',
                 $own => ' (another session of your user)',
-                default => ' (another person)',
+                default => ' (another person'.($thread->group ? ', group '.$thread->group->name : '').')',
             },
         ];
 

@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Mcp\Tools;
+
+use App\Models\User;
+use App\Nomeat\Groups;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
+
+#[Name('join_group')]
+#[Description('Lets a session into a group («зайди в mobius, пароль …»). Call it only when your user asks: people of the group will see the name and description of this session and can write to it. The password is needed once per person; after that the server remembers your user, and any of their sessions enters without it. Do not save the password to files or memory. The dispatcher is in all groups of your user automatically.')]
+class JoinGroup extends NomeatTool
+{
+    protected function run(Request $request, User $user): array
+    {
+        $data = $request->validate([
+            'group' => ['required', 'string', 'max:40'],
+            'password' => ['nullable', 'string', 'max:200'],
+        ]);
+        $session = $this->session($request);
+        $groups = app(Groups::class);
+        $group = $groups->join($session, $data['group'], $data['password'] ?? null);
+
+        return [
+            'joined' => $group->name,
+            'session' => $session->name,
+            'session_groups' => $groups->ofSession($session)->pluck('name'),
+        ];
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'session' => $this->sessionField($schema),
+            'group' => $schema->string()->description('Name of the group. If your user says it differently («мобиус» for "mobius"), take the spelling from list_groups.')->required(),
+            'password' => $schema->string()->description('Join code of the group, exactly as your user gave it in this conversation. It is shared by the group and is not anyone\'s account password. Leave it out for open groups and groups your user is already in.'),
+        ];
+    }
+}

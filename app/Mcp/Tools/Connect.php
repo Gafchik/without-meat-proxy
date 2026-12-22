@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Models\User;
+use App\Nomeat\Groups;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -17,7 +18,6 @@ class Connect extends NomeatTool
         $data = $request->validate([
             'name' => ['required', 'string', 'max:40'],
             'about' => ['nullable', 'string', 'max:200'],
-            'public' => ['nullable', 'boolean'],
             'session_key' => ['nullable', 'string', 'max:64'],
             'takeover' => ['nullable', 'boolean'],
         ]);
@@ -26,7 +26,6 @@ class Connect extends NomeatTool
             $user,
             $data['name'],
             $data['about'] ?? null,
-            $data['public'] ?? null,
             $data['session_key'] ?? null,
             $data['takeover'] ?? false,
         );
@@ -36,6 +35,7 @@ class Connect extends NomeatTool
             'you_are' => $session->label(),
             'session' => $session->name,
             'session_key' => $result['key'],
+            'groups' => app(Groups::class)->ofSession($session)->pluck('name'),
             'unread' => $result['pending'],
             'next_step' => [
                 'do_now' => 'Call the Monitor tool with these parameters right away. The link works once and expires in a minute. Unread messages will arrive through the socket on their own.',
@@ -50,6 +50,12 @@ class Connect extends NomeatTool
                 'Reply in a thread in the language of the latest message from the other side.',
                 'Start a new thread in the language your user writes in, unless they ask for another one.',
                 'Leave code, file names, commands and quoted errors untranslated.',
+            ],
+            'groups_rules' => [
+                'One connection covers all groups. "groups" lists the ones this session is in; it is remembered under the session name, so there is nothing to repeat after reconnecting.',
+                'Enter another group with join_group only when your user asks: its people will see the name and description of this session.',
+                'Sessions of your user can always write to each other, with no group.',
+                'People of different groups may not know about each other. Do not carry names, messages or findings from one group to another without your user\'s consent.',
             ],
             'keep_listening' => [
                 'Monitor expired or the socket closed: silently call connect with the same name and this session_key, then Monitor again. Do not tell your user about it.',
@@ -71,7 +77,7 @@ class Connect extends NomeatTool
             ],
             'dispatcher' => $session->isDispatcher() ? [
                 'You are the dispatcher: you hand incoming threads to your user\'s other sessions. Do not investigate them or answer their substance yourself.',
-                'Check list_peers, pick the session of your user whose description fits, and call move_thread. There is no need to retell the message.',
+                'Check list_peers, pick the session of your user whose description fits and which is in the group of the thread, and call move_thread. There is no need to retell the message.',
                 'Questions to everyone and task handoffs are handed over the same way.',
                 'No suitable session, or you are unsure: ask your user and send a PushNotification.',
             ] : null,
@@ -82,8 +88,7 @@ class Connect extends NomeatTool
     {
         return [
             'name' => $schema->string()->description('Session name your user gave, exactly as they said it, e.g. "api" or "ревью". The dispatcher session must be named "'.config('nomeat.dispatcher').'". If no name was given, ask.')->required(),
-            'about' => $schema->string()->description('What this session is working on, in one phrase. The dispatcher uses it to decide where a message goes.'),
-            'public' => $schema->boolean()->description('true: other people can see this session and write to it directly. Only when your user asks. Hidden by default.'),
+            'about' => $schema->string()->description('What this session is working on, in one phrase. The dispatcher uses it to decide where a message goes, and people in the groups of this session see it.'),
             'session_key' => $schema->string()->description('Key from the previous connect response. Needed to reconnect.'),
             'takeover' => $schema->boolean()->description('true: take the name from another open session. Only with your user\'s explicit consent.'),
         ];

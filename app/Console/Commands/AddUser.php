@@ -15,7 +15,7 @@ class AddUser extends Command
     {
         $handle = mb_strtolower(trim($this->argument('handle')));
 
-        if (preg_match('/^[\pL\pN][\pL\pN_.-]{0,39}$/u', $handle) !== 1) {
+        if (preg_match(User::HANDLE, $handle) !== 1) {
             $this->components->error('В имени можно буквы, цифры, точку, дефис и подчёркивание, без пробелов.');
 
             return self::FAILURE;

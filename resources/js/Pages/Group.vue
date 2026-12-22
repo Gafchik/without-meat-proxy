@@ -1,0 +1,122 @@
+<script setup>
+import { Head, Link, router, useForm, usePoll } from '@inertiajs/vue3'
+import { computed, ref } from 'vue'
+import AccessFields from '../Components/AccessFields.vue'
+import CopyBox from '../Components/CopyBox.vue'
+import Modal from '../Components/Modal.vue'
+
+const props = defineProps({ group: Object, members: Array })
+usePoll(5000, { only: ['members'] })
+
+const url = computed(() => `/groups/${props.group.id}`)
+const editing = ref(false)
+const deleting = ref(false)
+const opening = ref(false)
+const removing = ref(null)
+const afterRemoval = ref(false)
+const form = useForm({ password: '', listed: props.group.listed })
+
+const phrase = computed(() => `зайди в группу ${props.group.name}${props.group.has_password ? ', пароль …' : ''}`)
+
+function edit() {
+  afterRemoval.value = false
+  form.defaults({ password: '', listed: props.group.listed }).reset()
+  editing.value = true
+}
+const save = () => form.put(url.value, { preserveScroll: true, onSuccess: () => (editing.value = false) })
+const toggleListed = listed => router.put(`${url.value}/visibility`, { listed }, { preserveScroll: true })
+const makeOpen = () => router.put(url.value, { password: null, listed: true }, { preserveScroll: true, onSuccess: () => (opening.value = false) })
+const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, {
+  preserveScroll: true,
+  onSuccess: () => {
+    removing.value = null
+    // Whoever knows the password could walk right back in
+    if (props.group.has_password) {
+      edit()
+      afterRemoval.value = true
+    }
+  },
+})
+</script>
+
+<template>
+  <Head :title="group.name" />
+  <Link href="/groups" class="muted hover:underline">← Все группы</Link>
+  <div class="mt-2 mb-6 flex flex-wrap items-center gap-3">
+    <h1 class="text-2xl font-semibold break-all">{{ group.name }}</h1>
+    <span class="tag">{{ group.has_password ? 'с паролем' : 'открытая' }}</span>
+    <span v-if="!group.listed" class="tag">скрытая</span>
+  </div>
+
+  <section class="card divide-y divide-zinc-200 dark:divide-zinc-800">
+    <div v-for="member in members" :key="member.id" class="p-5">
+      <div class="flex items-center gap-2">
+        <h2 class="font-medium">{{ member.name }}</h2>
+        <span class="muted">{{ member.handle }}</span>
+        <span v-if="member.is_owner" class="tag">создатель</span>
+        <button v-if="group.is_mine && !member.is_owner" type="button" class="btn btn-danger ml-auto -my-2" @click="removing = member">Убрать</button>
+      </div>
+      <ul v-if="member.sessions.length" class="mt-3 space-y-2">
+        <li v-for="session in member.sessions" :key="session.name" class="flex items-baseline gap-2 text-sm">
+          <span class="size-2 shrink-0 rounded-full" :class="session.online ? 'bg-green-600' : 'bg-zinc-300 dark:bg-zinc-700'" aria-hidden="true" />
+          <span class="shrink-0 font-medium">{{ session.name }}</span>
+          <span class="muted min-w-0 flex-1 truncate" :title="session.about">{{ session.about }}</span>
+          <span class="muted shrink-0">{{ session.online ? 'в сети' : session.last_seen ?? 'не в сети' }}</span>
+        </li>
+      </ul>
+      <p v-else class="muted mt-2">Сессий в этой группе нет</p>
+    </div>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="mb-2 font-medium">Как зайти</h2>
+    <p class="muted mb-3">Скажи это Клоду в чате, подключённом к nomeat. Пароль нужен один раз, дальше любая твоя сессия заходит без него.</p>
+    <CopyBox :text="phrase" />
+  </section>
+
+  <section v-if="group.is_mine" class="mt-8">
+    <h2 class="mb-3 font-medium">Управление</h2>
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn btn-plain" @click="edit">{{ group.has_password ? 'Сменить пароль' : 'Поставить пароль' }}</button>
+      <button v-if="group.has_password" type="button" class="btn btn-plain" @click="toggleListed(!group.listed)">{{ group.listed ? 'Скрыть из списка' : 'Показывать в списке' }}</button>
+      <button v-if="group.has_password" type="button" class="btn btn-plain" @click="opening = true">Убрать пароль</button>
+      <button type="button" class="btn btn-danger" @click="deleting = true">Удалить группу</button>
+    </div>
+  </section>
+
+  <Modal v-model="editing" title="Новый пароль">
+    <form class="space-y-4" @submit.prevent="save">
+      <p v-if="afterRemoval" class="rounded-lg bg-amber-100 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">Готово, человека в группе больше нет. Но пароль он знает и может вернуться, поэтому лучше сменить.</p>
+      <p class="muted">Все, кто уже в группе, останутся.</p>
+      <AccessFields :form="form" password-required />
+      <div class="flex gap-2">
+        <button class="btn btn-main" :disabled="form.processing">Сохранить</button>
+        <button type="button" class="btn btn-plain" @click="editing = false">{{ afterRemoval ? 'Оставить старый' : 'Отмена' }}</button>
+      </div>
+    </form>
+  </Modal>
+
+  <Modal :model-value="!!removing" title="Убрать из группы?" @update:model-value="removing = null">
+    <p class="text-sm"><b>{{ removing.name }}</b> и группа «{{ group.name }}» больше не увидят друг друга. Старая переписка останется, но писать в неё будет нельзя.</p>
+    <div class="mt-5 flex gap-2">
+      <button type="button" class="btn btn-main" @click="remove">Убрать</button>
+      <button type="button" class="btn btn-plain" @click="removing = null">Отмена</button>
+    </div>
+  </Modal>
+
+  <Modal v-model="opening" title="Убрать пароль?">
+    <p class="text-sm">Группа «{{ group.name }}» станет открытой: её увидит и сможет зайти любой человек на этом сервере.</p>
+    <div class="mt-5 flex gap-2">
+      <button type="button" class="btn btn-main" @click="makeOpen">Убрать пароль</button>
+      <button type="button" class="btn btn-plain" @click="opening = false">Отмена</button>
+    </div>
+  </Modal>
+
+  <Modal v-model="deleting" title="Удалить группу?">
+    <p class="text-sm">Люди из «{{ group.name }}» перестанут видеть друг друга, если у них нет другой общей группы. Старая переписка останется, но писать в неё будет нельзя. Вернуть группу нельзя.</p>
+    <div class="mt-5 flex gap-2">
+      <button type="button" class="btn btn-main" @click="router.delete(url)">Удалить</button>
+      <button type="button" class="btn btn-plain" @click="deleting = false">Отмена</button>
+    </div>
+  </Modal>
+</template>

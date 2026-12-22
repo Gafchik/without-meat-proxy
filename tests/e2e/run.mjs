@@ -11,7 +11,7 @@ const MCP = process.env.NOMEAT_MCP ?? 'http://127.0.0.1:8090/mcp'
 const artisan = (...args) => execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'artisan', ...args], { encoding: 'utf8' }).trim()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const run = Date.now().toString(36)
-const [A, B] = [`e2ea${run}`, `e2eb${run}`]
+const [A, B, G] = [`e2ea${run}`, `e2eb${run}`, `e2eg${run}`]
 
 async function until(check, what, ms = 8000) {
   const end = Date.now() + ms
@@ -59,8 +59,15 @@ try {
   assert.equal((await fetch(MCP, { method: 'POST', body: '{}' })).status, 401)
   step('без токена не пускает')
 
+  // A hidden group with a password: B enters the way Claude does, and stays a stranger until then
+  artisan('tinker', `--execute=app(App\\Nomeat\\Groups::class)->create(App\\Models\\User::firstWhere('handle', '${A}'), '${G}', 'пароль', false);`)
   const review = await join(a, 'ревью')
   await b('connect', { name: 'дежурный' })
+  assert.ok((await a('send_message', { session: 'ревью', to: B, text: 'рано' })).error)
+  assert.ok((await b('join_group', { session: 'дежурный', group: G, password: 'мимо' })).error)
+  assert.ok(!JSON.stringify(await b('list_groups')).includes(G))
+  assert.equal((await b('join_group', { session: 'дежурный', group: G, password: 'пароль' })).joined, G)
+  step('в скрытую группу пускает только с паролем, без неё писать нельзя')
   await a('send_message', { session: 'ревью', to: B, text: 'написано, пока дежурный офлайн' })
   const duty = await join(b, 'дежурный')
   await until(() => duty.frames.length === 1, 'накопленное сообщение')
@@ -71,8 +78,10 @@ try {
   step('ссылка на сокет одноразовая')
 
   const api = await join(b, 'api', { about: 'чинит оплату' })
-  const people = (await b('list_peers')).people.find(p => p.handle === B)
-  assert.deepEqual(people.sessions.map(s => [s.address, s.online]).sort(), [[`${B}/api`, true], [`${B}/дежурный`, true]])
+  const mine = async () => (await b('list_peers')).your_sessions
+  assert.deepEqual((await mine()).map(s => [s.address, s.online]).sort(), [[`${B}/api`, true], [`${B}/дежурный`, true]])
+  const seenByA = async () => (await a('list_peers')).groups[0].people[0].sessions.map(s => s.address)
+  assert.deepEqual(await seenByA(), [`${B}/дежурный`])
   step('список показывает, кто в сети')
 
   const t0 = performance.now()
@@ -81,6 +90,9 @@ try {
   console.log(`  отправка и доставка: ${Math.round(performance.now() - t0)} мс`)
   assert.match(duty.frames[1], /file: app\/OrderService\.php:142/)
 
+  assert.ok((await b('move_thread', { session: 'дежурный', thread_id: sent.thread_id, to: 'api' })).error)
+  await b('join_group', { session: 'api', group: G })
+  assert.equal((await seenByA()).length, 2)
   assert.ok((await b('move_thread', { session: 'дежурный', thread_id: sent.thread_id, to: 'api' })).online)
   await until(() => api.frames.length === 1, 'тред у api')
   assert.match(api.frames[0], /двойное списание/)
@@ -117,7 +129,7 @@ try {
   const next = await join(b, 'api', { session_key: api.info.session_key })
   await until(() => api.closed === 4001, 'старое соединение закрыто')
   assert.ok((await b('connect', { name: 'api' })).error)
-  assert.ok((await b('list_peers')).people.find(p => p.handle === B).sessions.find(s => s.address.endsWith('/api')).online)
+  assert.ok((await mine()).find(s => s.address.endsWith('/api')).online)
   step('переподключение по ключу, чужой чат имя не займёт')
 
   await sleep(200)
@@ -169,10 +181,10 @@ try {
 
   duty.ws.close()
   await sleep(300)
-  assert.equal((await b('list_peers')).people.find(p => p.handle === B).sessions.find(s => s.address.endsWith('/дежурный')).online, false)
+  assert.equal((await mine()).find(s => s.address.endsWith('/дежурный')).online, false)
   step('отключился, значит, не в сети')
   for (const l of [review, next, burst]) l.ws.close()
   console.log('\nВсё прошло.')
 } finally {
-  artisan('tinker', `--execute=App\\Models\\Attachment::whereIn('user_id', App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->select('id'))->get()->each(function ($f) { app(App\\Nomeat\\Files::class)->disk()->delete($f->path()); $f->delete(); }); App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->get()->each(function ($u) { $u->tokens()->delete(); $u->delete(); });`)
+  artisan('tinker', `--execute=App\\Models\\Attachment::whereIn('user_id', App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->select('id'))->get()->each(function ($f) { app(App\\Nomeat\\Files::class)->disk()->delete($f->path()); $f->delete(); }); App\\Models\\Group::where('name', '${G}')->delete(); App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->get()->each(function ($u) { $u->tokens()->delete(); $u->delete(); });`)
 }

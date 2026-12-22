@@ -2,6 +2,7 @@
 
 namespace App\Nomeat;
 
+use App\Models\Group;
 use App\Models\LinkSession;
 use App\Models\Message;
 use App\Models\Thread;
@@ -21,14 +22,15 @@ class Mailbox
         private Waker $waker,
         private SecretScanner $secrets,
         private Files $files,
+        private Groups $groups,
     ) {}
 
     /** @return array{session: LinkSession, key: string, url: string, pending: int} */
-    public function connect(User $user, string $name, ?string $about, ?bool $public, ?string $key, bool $takeover): array
+    public function connect(User $user, string $name, ?string $about, ?string $key, bool $takeover): array
     {
         $name = $this->normalizeName($name);
 
-        [$session, $key] = DB::transaction(function () use ($user, $name, $about, $public, $key, $takeover) {
+        [$session, $key] = DB::transaction(function () use ($user, $name, $about, $key, $takeover) {
             $session = LinkSession::where('user_id', $user->id)->where('name', $name)->lockForUpdate()->first();
             $sameChat = $session && $key !== null && hash_equals($session->key_hash, hash('sha256', $key));
 
@@ -43,7 +45,6 @@ class Mailbox
             $session ??= new LinkSession(['user_id' => $user->id, 'name' => $name]);
             $session->key_hash = hash('sha256', $key);
             $session->about = $about ?? $session->about;
-            $session->is_public = $public ?? $session->is_public ?? false;
             $session->save();
 
             return [$session, $key];
@@ -67,9 +68,9 @@ class Mailbox
             ?? throw new NomeatException("There is no session \"{$name}\". Call connect first.");
     }
 
-    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = [], string $kind = 'message'): Message
+    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = [], string $kind = 'message', ?string $group = null): Message
     {
-        [$user, $session] = $this->resolveAddress($from->user, $to);
+        [$user, $session, $via] = $this->resolveAddress($from, $to, $group);
 
         if ($session?->is($from)) {
             throw new NomeatException('A session cannot write to itself.');
@@ -81,8 +82,9 @@ class Mailbox
 
         $this->guardContent($from, $body, $subject, $meta);
 
-        $message = DB::transaction(function () use ($from, $user, $session, $body, $subject, $meta, $fromHuman, $files, $kind) {
+        $message = DB::transaction(function () use ($from, $user, $session, $via, $body, $subject, $meta, $fromHuman, $files, $kind) {
             $thread = Thread::create([
+                'group_id' => $via?->id,
                 'kind' => $kind,
                 'subject' => $subject,
                 'from_user_id' => $from->user_id,
@@ -112,6 +114,8 @@ class Mailbox
             if ($thread->kind === 'poll') {
                 throw new NomeatException('This thread only collects answers. To talk to one of the people, reply in their own thread; its id is next to their answer.');
             }
+
+            $this->requireSharedGroup($thread);
 
             if (! $fromHuman && $thread->status === 'waiting_human') {
                 throw new NomeatException('The thread is waiting for a human decision. Do not reply on your own: wait for your user and send their decision with from_human=true.');
@@ -157,13 +161,14 @@ class Mailbox
      * Asks everyone the same question. Answers are held back and delivered as one
      * message, so the asker is woken once and not once per recipient.
      */
-    public function ask(LinkSession $from, string $question, ?string $subject, array $meta, bool $people, int $minutes, bool $fromHuman): Thread
+    public function ask(LinkSession $from, string $question, ?string $subject, array $meta, bool $people, int $minutes, bool $fromHuman, ?string $group = null): Thread
     {
-        $targets = $people ? $this->everyoneElse($from) : $this->otherOnlineSessions($from);
+        $via = $people ? $this->pickGroup($from, $from->user->groups()->orderBy('name')->get(), $group) : null;
+        $targets = $via ? $this->everyoneElse($from, $via) : $this->otherOnlineSessions($from);
 
         if ($targets->isEmpty()) {
             throw new NomeatException($people
-                ? 'There are no other people on this server yet. To ask the other sessions of your user, use audience=my_sessions.'
+                ? "There is nobody else in the group \"{$via->name}\" yet. To ask the other sessions of your user, use audience=my_sessions."
                 : 'Your user has no other sessions online, apart from the dispatcher.');
         }
 
@@ -173,8 +178,9 @@ class Mailbox
             throw new NomeatException('Too many questions to everyone in 10 minutes. Write to a specific person instead.');
         }
 
-        return DB::transaction(function () use ($from, $question, $subject, $meta, $minutes, $fromHuman, $targets) {
+        return DB::transaction(function () use ($from, $question, $subject, $meta, $minutes, $fromHuman, $targets, $via) {
             $poll = Thread::create([
+                'group_id' => $via?->id,
                 'kind' => 'poll',
                 'status' => 'open',
                 'subject' => $subject,
@@ -186,6 +192,7 @@ class Mailbox
 
             foreach ($targets as [$userId, $sessionId]) {
                 $thread = Thread::create([
+                    'group_id' => $via?->id,
                     'kind' => 'question',
                     'poll_thread_id' => $poll->id,
                     'subject' => $subject,
@@ -254,6 +261,11 @@ class Mailbox
                 throw new NomeatException("Session \"{$target->name}\" is already on the other side of this thread.");
             }
 
+            // Otherwise a dispatcher could let one group reach a session that works for another
+            if ($thread->crossesPeople() && $thread->group && ! $this->groups->contains($thread->group, $target)) {
+                throw new NomeatException("This thread belongs to the group \"{$thread->group->name}\", and session \"{$target->name}\" is not in it. Pick a session that is. Letting this one in with join_group is your user's decision, so ask first.");
+            }
+
             $previous = $thread->{"{$side}_session_id"};
 
             if ($previous === $target->id) {
@@ -289,24 +301,13 @@ class Mailbox
     /** @return Collection<int, Message> */
     public function inbox(LinkSession $session, bool $all): Collection
     {
-        return Message::with('thread', 'attachments')
+        return Message::with('thread.group', 'attachments')
             ->where('recipient_user_id', $session->user_id)
             ->whereNull('acked_at')
             ->unless($all, fn (Builder $q) => $q->where(
                 fn (Builder $q) => $q->where('recipient_session_id', $session->id)->orWhereNull('recipient_session_id')
             ))
             ->oldest('id')->limit(50)->get();
-    }
-
-    /** @return Collection<int, LinkSession> */
-    public function peers(User $viewer): Collection
-    {
-        return LinkSession::with('user')
-            ->where(fn (Builder $q) => $q
-                ->where('user_id', $viewer->id)
-                ->orWhere('is_public', true)
-                ->orWhere('name', config('nomeat.dispatcher')))
-            ->orderBy('user_id')->orderBy('name')->get();
     }
 
     public function thread(User $user, int $id): Thread
@@ -323,43 +324,80 @@ class Mailbox
         return Message::where('recipient_session_id', $session->id)->whereNull('acked_at')->oldest('id');
     }
 
-    /** @return array{User, ?LinkSession} */
-    private function resolveAddress(User $me, string $to): array
+    /**
+     * Own sessions are always reachable. Other people only through a shared group,
+     * and their sessions only if those have entered it.
+     *
+     * @return array{User, ?LinkSession, ?Group}
+     */
+    private function resolveAddress(LinkSession $from, string $to, ?string $groupName): array
     {
+        $me = $from->user;
         $to = mb_strtolower(trim($to, " \t\n@"));
+        [$handle, $name] = str_contains($to, '/') ? array_map(trim(...), explode('/', $to, 2)) : [$to, null];
 
-        if (str_contains($to, '/')) {
-            [$handle, $name] = array_map(trim(...), explode('/', $to, 2));
-            $user = $handle === '' ? $me : User::where('handle', $handle)->first();
-            $session = $user ? $this->findVisible($me, $user, $name) : null;
+        if ($handle === '' || $handle === $me->handle) {
+            $session = LinkSession::where('user_id', $me->id)->where('name', $name ?? config('nomeat.dispatcher'))->first();
 
-            return $session ? [$user, $session] : throw new NomeatException("Address \"{$to}\" was not found or is not public. Check list_peers, or write to the person without a session name.");
+            return $session || $name === null
+                ? [$me, $session, null]
+                : throw new NomeatException("Your user has no session \"{$name}\". Check list_peers.");
         }
 
-        $own = LinkSession::where('user_id', $me->id)->where('name', $to)->first();
-        $user = User::where('handle', $to)->first();
+        $person = User::where('handle', $handle)->first();
+        $session = $person ? LinkSession::where('user_id', $person->id)->where('name', $name ?? config('nomeat.dispatcher'))->first() : null;
+        $shared = $person ? $this->groups->shared($me, $person) : collect();
 
-        if ($own && $user && ! $user->is($me)) {
+        if ($name !== null) {
+            $shared = $shared->filter(fn (Group $group) => $session && $this->groups->contains($group, $session));
+        }
+
+        $own = $name === null ? LinkSession::where('user_id', $me->id)->where('name', $to)->first() : null;
+
+        if ($own && $shared->isNotEmpty() && $groupName === null) {
             throw new NomeatException("\"{$to}\" is both your user's session and a person. Be specific: \"{$me->handle}/{$to}\" or \"{$to}/".config('nomeat.dispatcher').'".');
         }
 
-        if ($own) {
-            return [$me, $own];
+        if ($own && $shared->isEmpty()) {
+            return [$me, $own, null];
         }
 
-        if (! $user) {
-            throw new NomeatException("Address \"{$to}\" was not found. Check list_peers.");
+        // Same answer for "missing" and "in no common group", so people cannot be probed
+        if ($shared->isEmpty()) {
+            throw new NomeatException("Address \"{$to}\" was not found in the groups of your user. Check list_peers, or write to the person without a session name.");
         }
 
         // No session name: goes to the dispatcher, or waits until someone picks it up
-        return [$user, LinkSession::where('user_id', $user->id)->where('name', config('nomeat.dispatcher'))->first()];
+        return [$person, $session, $this->pickGroup($from, $shared, $groupName)];
     }
 
-    private function findVisible(User $me, User $owner, string $name): ?LinkSession
+    /** @param Collection<int, Group> $groups */
+    private function pickGroup(LinkSession $from, Collection $groups, ?string $name): Group
     {
-        $session = LinkSession::where('user_id', $owner->id)->where('name', $name)->first();
+        if ($groups->isEmpty()) {
+            throw new NomeatException('Your user is not in any group yet. Show them list_groups; to join, use join_group.');
+        }
 
-        return $session && ($owner->is($me) || $session->is_public || $session->isDispatcher()) ? $session : null;
+        $names = $groups->pluck('name')->implode('", "');
+
+        if ($name !== null) {
+            return $groups->firstWhere('name', mb_strtolower(trim($name)))
+                ?? throw new NomeatException("The group \"{$name}\" does not fit here. Possible: \"{$names}\".");
+        }
+
+        $entered = $groups->whereIn('id', $this->groups->ofSession($from)->pluck('id'));
+        $choice = $entered->isNotEmpty() ? $entered : $groups;
+
+        return $choice->count() === 1
+            ? $choice->first()
+            : throw new NomeatException('Several groups fit: "'.$choice->pluck('name')->implode('", "').'". If your user did not say which one, ask, then repeat with group.');
+    }
+
+    private function requireSharedGroup(Thread $thread): void
+    {
+        if ($thread->crossesPeople() && $thread->group?->members()->whereKey([$thread->from_user_id, $thread->to_user_id])->count() !== 2) {
+            throw new NomeatException('The two people in this thread no longer share its group, so nothing can be sent here. Tell your user.');
+        }
     }
 
     private function append(Thread $thread, string $side, LinkSession $from, int $userId, ?int $sessionId, string $body, array $meta, bool $fromHuman, array $files): Message
@@ -381,11 +419,11 @@ class Mailbox
     }
 
     /** @return Collection<int, array{int, ?int}> user id and session id, null when they have no dispatcher */
-    private function everyoneElse(LinkSession $from): Collection
+    private function everyoneElse(LinkSession $from, Group $group): Collection
     {
         $dispatchers = LinkSession::where('name', config('nomeat.dispatcher'))->pluck('id', 'user_id');
 
-        return User::whereKeyNot($from->user_id)->orderBy('id')->pluck('id')->map(fn (int $id) => [$id, $dispatchers->get($id)]);
+        return $group->members()->whereKeyNot($from->user_id)->orderBy('users.id')->pluck('users.id')->map(fn (int $id) => [$id, $dispatchers->get($id)]);
     }
 
     /** @return Collection<int, array{int, int}> */

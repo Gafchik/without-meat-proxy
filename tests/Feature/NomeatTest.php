@@ -7,6 +7,9 @@ use App\Mcp\Tools\AskEveryone;
 use App\Mcp\Tools\Connect;
 use App\Mcp\Tools\HandOffTask;
 use App\Mcp\Tools\Inbox;
+use App\Mcp\Tools\JoinGroup;
+use App\Mcp\Tools\LeaveGroup;
+use App\Mcp\Tools\ListGroups;
 use App\Mcp\Tools\ListPeers;
 use App\Mcp\Tools\MoveThread;
 use App\Mcp\Tools\ReadThread;
@@ -14,12 +17,14 @@ use App\Mcp\Tools\Reply;
 use App\Mcp\Tools\SearchThreads;
 use App\Mcp\Tools\SendMessage;
 use App\Mcp\Tools\SetStatus;
+use App\Models\Group;
 use App\Models\LinkSession;
 use App\Models\Message;
 use App\Models\Thread;
 use App\Models\User;
 use App\Nomeat\Files;
 use App\Nomeat\Frame;
+use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
 use App\Nomeat\Presence;
 use App\Nomeat\ThreadSearch;
@@ -38,6 +43,8 @@ class NomeatTest extends TestCase
 
     private User $vlad;
 
+    private Group $mobius;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -45,6 +52,8 @@ class NomeatTest extends TestCase
         $this->mock(Waker::class, fn (MockInterface $m) => $m->shouldReceive('wake'));
         $this->zhenya = User::factory()->create(['handle' => 'женя']);
         $this->vlad = User::factory()->create(['handle' => 'влад']);
+        $this->mobius = app(Groups::class)->create($this->zhenya, 'mobius', 'пароль-1', true);
+        $this->mobius->members()->attach($this->vlad);
     }
 
     private function tool(User $user, string $tool, array $args = [])
@@ -62,6 +71,11 @@ class NomeatTest extends TestCase
     private function send(User $user, string $session, string $to, string $text = 'привет')
     {
         return $this->tool($user, SendMessage::class, ['session' => $session, 'to' => $to, 'text' => $text]);
+    }
+
+    private function join(User $user, string $session, string $group, ?string $password = null)
+    {
+        return $this->tool($user, JoinGroup::class, ['session' => $session, 'group' => $group, 'password' => $password]);
     }
 
     public function test_mcp_requires_a_token(): void
@@ -100,7 +114,8 @@ class NomeatTest extends TestCase
         $this->tool($this->vlad, ListPeers::class)->assertDontSee('секрет');
         $this->send($this->vlad, 'ревью', 'женя/секрет')->assertHasErrors();
 
-        $this->connect($this->zhenya, 'секрет', ['public' => true]);
+        $this->join($this->zhenya, 'секрет', 'mobius')->assertOk();
+        $this->tool($this->vlad, ListPeers::class)->assertSee('секрет');
         $this->send($this->vlad, 'ревью', 'женя/секрет')->assertOk();
     }
 
@@ -121,6 +136,7 @@ class NomeatTest extends TestCase
         $this->connect($this->vlad, 'ревью');
         $this->connect($this->zhenya, 'дежурный');
         $api = $this->connect($this->zhenya, 'api');
+        $this->join($this->zhenya, 'api', 'mobius');
         $this->send($this->vlad, 'ревью', 'женя');
         Message::query()->update(['acked_at' => now(), 'delivered_at' => now()]);
 
@@ -190,7 +206,7 @@ class NomeatTest extends TestCase
     public function test_busy_name_is_protected_but_the_same_chat_can_reconnect(): void
     {
         $mailbox = app(Mailbox::class);
-        $first = $mailbox->connect($this->zhenya, 'api', null, null, null, false);
+        $first = $mailbox->connect($this->zhenya, 'api', null, null, false);
         app(Presence::class)->mark($first['session']->id);
 
         $this->tool($this->zhenya, Connect::class, ['name' => 'api'])->assertHasErrors();
@@ -395,6 +411,7 @@ class NomeatTest extends TestCase
     public function test_answers_to_everyone_come_back_as_one_message(): void
     {
         $oleg = User::factory()->create(['handle' => 'олег']);
+        $this->mobius->members()->attach($oleg);
         $asker = $this->connect($this->vlad, 'ревью');
         $this->connect($this->zhenya, 'дежурный');
         $this->connect($oleg, 'дежурный');
@@ -438,6 +455,102 @@ class NomeatTest extends TestCase
         $this->tool($this->vlad, SetStatus::class, ['session' => 'ревью', 'thread_id' => $poll->id, 'status' => 'fixed'])->assertHasErrors();
         $this->tool($this->vlad, SetStatus::class, ['session' => 'ревью', 'thread_id' => $poll->id, 'status' => 'closed'])->assertOk();
         $this->assertCount(2, app(Mailbox::class)->pendingFor($asker)->get());
+    }
+
+    /** A colleague must not reach, or even learn about, a session that works for another group. */
+    public function test_groups_are_isolated_from_each_other(): void
+    {
+        $olesya = User::factory()->create(['handle' => 'олеся']);
+        app(Groups::class)->create($this->zhenya, 'orbita', 'секрет', false);
+        $this->connect($this->zhenya, 'дежурный');
+        $this->connect($this->zhenya, 'пет');
+        $this->connect($this->vlad, 'ревью');
+        $this->connect($olesya, 'дизайн');
+        $this->join($this->zhenya, 'пет', 'orbita')->assertOk();
+        $this->join($olesya, 'дизайн', 'orbita', 'секрет')->assertOk();
+
+        $this->tool($this->vlad, ListPeers::class)->assertDontSee(['orbita', 'пет', 'олеся']);
+        $this->tool($this->vlad, ListGroups::class)->assertDontSee('orbita');
+        $this->send($this->vlad, 'ревью', 'женя/пет')->assertHasErrors();
+        $this->send($this->vlad, 'ревью', 'олеся')->assertHasErrors();
+        $this->send($olesya, 'дизайн', 'женя/пет')->assertOk();
+
+        // Not even through the dispatcher
+        $this->send($this->vlad, 'ревью', 'женя')->assertOk();
+        $thread = Thread::latest('id')->first();
+        $move = fn () => $this->tool($this->zhenya, MoveThread::class, ['session' => 'дежурный', 'thread_id' => $thread->id, 'to' => 'пет']);
+        $move()->assertHasErrors();
+        $this->join($this->zhenya, 'пет', 'mobius')->assertOk();
+        $move()->assertOk();
+        $this->assertStringContainsString('group mobius', Frame::message($thread->messages()->sole()));
+    }
+
+    public function test_password_is_asked_once_per_person_and_hidden_groups_stay_unknown(): void
+    {
+        $olesya = User::factory()->create(['handle' => 'олеся']);
+        app(Groups::class)->create($this->zhenya, 'orbita', 'секрет', false);
+        $this->connect($olesya, 'один');
+        $this->connect($olesya, 'два');
+
+        $refused = fn (string $group) => $this->join($olesya, 'один', $group, 'мимо')->assertHasErrors(["Could not join \"{$group}\": there is no such group, or the password is missing or wrong. Check the spelling (list_groups shows public ones) and ask your user for the password. Do not guess it."]);
+        $refused('orbita');
+        $refused('такой-нет');
+
+        $this->join($olesya, 'один', 'orbita', 'секрет')->assertOk();
+        $this->join($olesya, 'два', 'orbita')->assertOk();
+        $this->tool($olesya, ListGroups::class)->assertSee(['orbita', 'mobius'])->assertSee('"needs_password":true');
+    }
+
+    public function test_group_passwords_cannot_be_guessed(): void
+    {
+        $olesya = User::factory()->create(['handle' => 'олеся']);
+        $this->connect($olesya, 'один');
+
+        foreach (range(1, 5) as $i) {
+            $this->join($olesya, 'один', 'mobius', "мимо{$i}")->assertHasErrors();
+        }
+
+        $this->join($olesya, 'один', 'mobius', 'пароль-1')->assertHasErrors();
+        $this->travel(11)->minutes();
+        $this->join($olesya, 'один', 'mobius', 'пароль-1')->assertOk();
+    }
+
+    public function test_group_is_chosen_only_when_several_fit(): void
+    {
+        $orbita = app(Groups::class)->create($this->zhenya, 'orbita', 'секрет', false);
+        $orbita->members()->attach($this->vlad);
+        $this->connect($this->vlad, 'ревью');
+        $this->connect($this->zhenya, 'дежурный');
+        $send = fn (?string $group = null) => $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'x', 'group' => $group]);
+
+        $send()->assertHasErrors();
+        $send('orbita')->assertOk();
+        $this->assertSame($orbita->id, Thread::latest('id')->first()->group_id);
+
+        // The group the session is in wins
+        $this->join($this->vlad, 'ревью', 'mobius')->assertOk();
+        $send()->assertOk();
+        $this->assertSame($this->mobius->id, Thread::latest('id')->first()->group_id);
+        $this->tool($this->vlad, AskEveryone::class, ['session' => 'ревью', 'question' => '?', 'group' => 'нет'])->assertHasErrors();
+    }
+
+    public function test_leaving_or_losing_a_group_stops_the_conversation(): void
+    {
+        $this->connect($this->vlad, 'ревью');
+        $this->connect($this->zhenya, 'дежурный');
+        $this->connect($this->zhenya, 'api');
+        $this->join($this->zhenya, 'api', 'mobius');
+        $this->send($this->vlad, 'ревью', 'женя/api')->assertOk();
+
+        $leave = fn (User $user, string $session, bool $everywhere) => $this->tool($user, LeaveGroup::class, ['session' => $session, 'group' => 'mobius', 'everywhere' => $everywhere]);
+        $leave($this->zhenya, 'api', false)->assertOk();
+        $this->send($this->vlad, 'ревью', 'женя/api')->assertHasErrors();
+        $leave($this->zhenya, 'дежурный', false)->assertHasErrors();
+        $leave($this->zhenya, 'api', true)->assertHasErrors();
+
+        $leave($this->vlad, 'ревью', true)->assertOk();
+        $this->tool($this->zhenya, Reply::class, ['session' => 'api', 'thread_id' => 1, 'text' => 'x'])->assertHasErrors();
+        $this->join($this->vlad, 'ревью', 'mobius')->assertHasErrors();
     }
 
     /** Prompts are English; only names and phrases a person may say stay in Russian. */

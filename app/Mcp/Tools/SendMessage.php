@@ -16,6 +16,7 @@ class SendMessage extends NomeatTool
     {
         $data = $request->validate([
             'to' => ['required', 'string', 'max:90'],
+            'group' => ['nullable', 'string', 'max:40'],
             'text' => ['required', 'string', 'max:'.config('nomeat.max_body')],
             'subject' => ['nullable', 'string', 'max:200'],
             'files' => ['nullable', 'array', 'max:'.config('nomeat.max_files')],
@@ -23,10 +24,11 @@ class SendMessage extends NomeatTool
             'from_human' => ['nullable', 'boolean'],
         ]);
 
-        $message = $this->mailbox->send($this->session($request), $data['to'], $data['text'], $data['subject'] ?? null, $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? []);
+        $message = $this->mailbox->send($this->session($request), $data['to'], $data['text'], $data['subject'] ?? null, $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], group: $data['group'] ?? null);
 
         return [
             'thread_id' => $message->thread_id,
+            'group' => $message->thread->group?->name,
             'message_id' => $message->id,
             'status' => $message->recipient_session_id ? 'Sent.' : 'Saved. The recipient has no dispatcher yet, so the message is waiting in their inbox.',
         ];
@@ -39,6 +41,7 @@ class SendMessage extends NomeatTool
             'to' => $schema->string()->description('Recipient: "влад" (that person\'s dispatcher), "влад/ревью" (a specific session), or the name of another session of your user, e.g. "api". See list_peers for addresses.')->required(),
             'text' => $schema->string()->description('Message text, up to 8000 characters.')->required(),
             'subject' => $schema->string()->description('Subject in a few words.'),
+            'group' => $this->groupField($schema),
             ...$this->metaFields($schema),
             'files' => $schema->array()->items($schema->string())->description('file_id of files uploaded with attach_file.'),
             'from_human' => $this->humanField($schema),

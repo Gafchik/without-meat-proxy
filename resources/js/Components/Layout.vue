@@ -1,0 +1,48 @@
+<script setup>
+import { Link, router, usePage } from '@inertiajs/vue3'
+import { onUnmounted, ref } from 'vue'
+import CopyBox from './CopyBox.vue'
+import Modal from './Modal.vue'
+
+const page = usePage()
+const secret = ref(null)
+const showSecret = ref(false)
+
+// Tokens and setup links arrive once, as flash data, and live only in this dialog
+onUnmounted(router.on('flash', ({ detail }) => {
+  if (!detail.flash.secret) return
+  secret.value = detail.flash.secret
+  showSecret.value = true
+}))
+</script>
+
+<template>
+  <header class="border-b border-zinc-200 dark:border-zinc-800">
+    <div class="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+      <Link href="/groups" class="font-semibold">🥦 nomeat</Link>
+      <nav class="flex gap-1 text-sm">
+        <Link
+          v-for="[href, label] in [['/groups', 'Группы'], ['/people', 'Люди']]" :key="href" :href="href"
+          class="rounded-lg px-3 py-1.5" :class="page.url.startsWith(href) ? 'bg-zinc-200 dark:bg-zinc-800' : 'hover:bg-zinc-100 dark:hover:bg-zinc-900'"
+          :aria-current="page.url.startsWith(href) ? 'page' : undefined"
+        >{{ label }}</Link>
+      </nav>
+      <div class="ml-auto flex items-center gap-3 text-sm">
+        <span>{{ page.props.me?.name }}</span>
+        <Link href="/logout" method="post" as="button" class="muted hover:underline">Выйти</Link>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-4xl px-4 py-8"><slot /></main>
+
+  <Modal v-model="showSecret" :title="secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : `Команда для подключения: ${secret?.handle}`">
+    <div class="space-y-4">
+      <p v-if="secret.kind === 'panel'" class="text-sm">Отправь ссылку этому человеку. По ней он сам задаст пароль. Ссылка сработает один раз и живёт сутки.</p>
+      <p v-else class="text-sm">Её надо один раз выполнить в терминале, потом открыть новый чат и сказать: «подключись к nomeat как дежурный».</p>
+      <CopyBox :text="secret.text" />
+      <p class="muted">Показываю один раз. Внутри личный ключ, поэтому отправляй только лично.</p>
+      <button type="button" class="btn btn-main" @click="showSecret = false">Готово</button>
+    </div>
+  </Modal>
+</template>

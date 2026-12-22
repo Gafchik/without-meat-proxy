@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,8 +18,13 @@ return Application::configure(basePath: dirname(__DIR__))
         then: fn () => Route::middleware([SubstituteBindings::class])->group(base_path('routes/files.php')),
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // There is no login page: an unauthenticated request simply gets a 401
-        $middleware->redirectGuestsTo(fn () => null);
+        // Only the web panel redirects; /mcp answers 401 because it always renders JSON
+        $middleware->redirectGuestsTo('/login');
+        $middleware->redirectUsersTo('/groups');
+        // Changing a password signs the person out everywhere else
+        $middleware->authenticateSessions();
+        $middleware->web(append: [HandleInertiaRequests::class]);
+        $middleware->alias(['admin' => EnsureAdmin::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

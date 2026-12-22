@@ -2,10 +2,12 @@
 
 Laravel 13 + laravel/mcp + Workerman. Обзор и запуск в README.md.
 
-- Все правила переписки живут в `app/Nomeat/Mailbox.php`, инструменты MCP остаются тонкими.
+- Все правила переписки живут в `app/Nomeat/Mailbox.php`, группы и пароли в `app/Nomeat/Groups.php`, инструменты MCP остаются тонкими.
+- Люди из разных групп не должны узнавать друг о друге ни через MCP, ни через панель, ни из текста ошибок.
+- Панель: Vue 3 + Inertia + Tailwind в `resources/js`, тексты на русском. Токены и ссылки отдаём только через `Inertia::flash`.
 - Ошибки для Клода: `NomeatException` с текстом, из которого ясно, что делать дальше.
 - Любой текстовый кадр в сокете будит сессию и стоит ей хода. Служебное только ping/close.
 - Постоянный токен не должен попадать в URL сокета, для этого есть `Tickets`.
 - Всё, что читает Клод (инструкции, описания, ошибки, текст события), пишем на английском. С хозяином он говорит на языке их диалога, в треде отвечает на языке собеседника: правила в `Connect`.
 - Инструкции сервера в `NomeatServer` держи короткими, подробности отдаёт `connect`.
-- После правок: `vendor/bin/pint`, `php artisan test`, `docker compose restart socket`, `node tests/e2e/run.mjs`.
+- После правок: `vendor/bin/pint`, `npm run build`, `php artisan test`, `docker compose restart socket`, `node tests/e2e/run.mjs`.

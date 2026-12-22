@@ -2,6 +2,7 @@
 
 namespace App\Nomeat;
 
+use App\Models\Group;
 use App\Models\Message;
 use App\Models\Thread;
 use App\Models\User;
@@ -17,7 +18,7 @@ class ThreadSearch
     private const SNIPPET = 300;
 
     /** @return Collection<int, array{thread: Thread, matched: list<string>, snippet: string}> */
-    public function find(User $user, string $query, int $limit = 10): Collection
+    public function find(User $user, string $query, int $limit = 10, ?Group $group = null): Collection
     {
         $terms = $this->terms($query);
 
@@ -30,6 +31,7 @@ class ThreadSearch
         foreach ($terms as $term) {
             $ids = Thread::query()
                 ->where(fn (Builder $q) => $q->where('from_user_id', $user->id)->orWhere('to_user_id', $user->id))
+                ->when($group, fn (Builder $q) => $q->where('group_id', $group->id))
                 ->where(fn (Builder $q) => $q
                     ->where(fn (Builder $q) => $this->matches($q, 'subject', $term))
                     ->orWhereHas('messages', fn (Builder $q) => $this->messageMatches($q, $term)))

@@ -25,6 +25,7 @@ class HandOffTask extends NomeatTool
     {
         $data = $request->validate([
             'to' => ['required', 'string', 'max:90'],
+            'group' => ['nullable', 'string', 'max:40'],
             'title' => ['required', 'string', 'max:200'],
             'goal' => ['required', 'string'],
             'done' => ['required', 'string'],
@@ -40,10 +41,11 @@ class HandOffTask extends NomeatTool
         $sections = array_filter(array_intersect_key($data, self::SECTIONS), fn ($text) => $text !== null && trim($text) !== '');
         $body = implode("\n\n", array_map(fn ($key, $text) => self::SECTIONS[$key].":\n".trim($text), array_keys($sections), $sections));
 
-        $message = $this->mailbox->send($this->session($request), $data['to'], $body, $data['title'], $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], 'task');
+        $message = $this->mailbox->send($this->session($request), $data['to'], $body, $data['title'], $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], 'task', $data['group'] ?? null);
 
         return [
             'thread_id' => $message->thread_id,
+            'group' => $message->thread->group?->name,
             'message_id' => $message->id,
             'status' => $message->recipient_session_id ? 'Sent. The recipient will accept or decline in this thread.' : 'Saved. The recipient has no dispatcher yet, so the task is waiting in their inbox.',
         ];
@@ -61,6 +63,7 @@ class HandOffTask extends NomeatTool
             'stuck' => $schema->string()->description('What is blocking, with exact error text.'),
             'tried' => $schema->string()->description('What was tried and why it did not work, so nobody repeats it.'),
             'how_to_check' => $schema->string()->description('Commands or steps that show the task is done.'),
+            'group' => $this->groupField($schema),
             ...$this->metaFields($schema),
             'files' => $schema->array()->items($schema->string())->description('file_id of files uploaded with attach_file, e.g. a patch with uncommitted work.'),
             'from_human' => $this->humanField($schema),

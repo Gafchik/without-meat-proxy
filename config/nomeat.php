@@ -19,6 +19,12 @@ return [
     'poll_minutes' => 15,
     'poll_limit' => 5,
 
+    // Wrong group passwords one person may enter in 10 minutes
+    'join_attempts' => 5,
+
+    // Links that let a person set their password for the web panel
+    'setup_hours' => 24,
+
     'ticket_ttl' => 60,
     'presence_ttl' => 60,
     'max_body' => 8000,
