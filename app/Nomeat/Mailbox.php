@@ -33,7 +33,7 @@ class Mailbox
             $sameChat = $session && $key !== null && hash_equals($session->key_hash, hash('sha256', $key));
 
             if ($session && ! $sameChat && ! $takeover && $this->presence->online($session)) {
-                throw new NomeatException("Имя «{$name}» уже занято другой открытой сессией. Спроси у хозяина другое имя. Если он говорит, что это имя надо забрать, повтори с takeover=true.");
+                throw new NomeatException("The name \"{$name}\" is taken by another open session. Ask your user for a different name. If they say to take this one over, retry with takeover=true.");
             }
 
             if (! $sameChat) {
@@ -64,7 +64,7 @@ class Mailbox
     public function ownSession(User $user, string $name): LinkSession
     {
         return LinkSession::where('user_id', $user->id)->where('name', $this->normalizeName($name))->first()
-            ?? throw new NomeatException("Сессии «{$name}» нет. Сначала вызови connect.");
+            ?? throw new NomeatException("There is no session \"{$name}\". Call connect first.");
     }
 
     public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = []): Message
@@ -72,7 +72,7 @@ class Mailbox
         [$user, $session] = $this->resolveAddress($from->user, $to);
 
         if ($session?->is($from)) {
-            throw new NomeatException('Нельзя написать самому себе в ту же сессию.');
+            throw new NomeatException('A session cannot write to itself.');
         }
 
         $this->guardContent($from, $body, $subject, $meta);
@@ -105,11 +105,11 @@ class Mailbox
             $side = $this->requireSide($thread, $from);
 
             if (! $fromHuman && $thread->status === 'waiting_human') {
-                throw new NomeatException('Тред ждёт решения человека. Не отвечай сам: дождись хозяина и отправь его решение с from_human=true.');
+                throw new NomeatException('The thread is waiting for a human decision. Do not reply on your own: wait for your user and send their decision with from_human=true.');
             }
 
             if (! $fromHuman && $thread->auto_streak >= config('nomeat.max_auto_streak')) {
-                throw new NomeatException("В треде уже {$thread->auto_streak} сообщений подряд без человека, он на паузе. Коротко расскажи хозяину, о чём речь, и спроси, что ответить. Потом отправь с from_human=true.");
+                throw new NomeatException("The thread has {$thread->auto_streak} messages in a row without a human, so it is paused. Briefly tell your user what it is about and ask what to answer. Then send it with from_human=true.");
             }
 
             $thread->auto_streak = $fromHuman ? 0 : $thread->auto_streak + 1;
@@ -166,13 +166,13 @@ class Mailbox
             $other = $side === 'from' ? 'to' : 'from';
 
             if ($thread->{"{$other}_session_id"} === $target->id) {
-                throw new NomeatException("Сессия «{$target->name}» уже участвует в этом треде с другой стороны.");
+                throw new NomeatException("Session \"{$target->name}\" is already on the other side of this thread.");
             }
 
             $previous = $thread->{"{$side}_session_id"};
 
             if ($previous === $target->id) {
-                throw new NomeatException("Тред уже у сессии «{$target->name}».");
+                throw new NomeatException("Session \"{$target->name}\" already holds this thread.");
             }
 
             $thread->update(["{$side}_session_id" => $target->id]);
@@ -229,7 +229,7 @@ class Mailbox
         $thread = Thread::find($id);
 
         // Same answer for "missing" and "not yours", so ids cannot be probed
-        return $thread?->involves($user) ? $thread : throw new NomeatException("Треда #{$id} нет или он не твой.");
+        return $thread?->involves($user) ? $thread : throw new NomeatException("Thread #{$id} does not exist or is not yours.");
     }
 
     /** @return Builder<Message> */
@@ -248,14 +248,14 @@ class Mailbox
             $user = $handle === '' ? $me : User::where('handle', $handle)->first();
             $session = $user ? $this->findVisible($me, $user, $name) : null;
 
-            return $session ? [$user, $session] : throw new NomeatException("Адрес «{$to}» не найден или закрыт. Посмотри list_peers или напиши человеку без имени сессии.");
+            return $session ? [$user, $session] : throw new NomeatException("Address \"{$to}\" was not found or is not public. Check list_peers, or write to the person without a session name.");
         }
 
         $own = LinkSession::where('user_id', $me->id)->where('name', $to)->first();
         $user = User::where('handle', $to)->first();
 
         if ($own && $user && ! $user->is($me)) {
-            throw new NomeatException("«{$to}» это и твоя сессия, и человек. Уточни: «{$me->handle}/{$to}» или «{$to}/".config('nomeat.dispatcher').'».');
+            throw new NomeatException("\"{$to}\" is both your user's session and a person. Be specific: \"{$me->handle}/{$to}\" or \"{$to}/".config('nomeat.dispatcher').'".');
         }
 
         if ($own) {
@@ -263,7 +263,7 @@ class Mailbox
         }
 
         if (! $user) {
-            throw new NomeatException("Адрес «{$to}» не найден. Посмотри list_peers.");
+            throw new NomeatException("Address \"{$to}\" was not found. Check list_peers.");
         }
 
         // No session name: goes to the dispatcher, or waits until someone picks it up
@@ -297,7 +297,7 @@ class Mailbox
     private function applyStatus(Thread $thread, LinkSession $by, string $status, bool $fromHuman): void
     {
         if ($thread->status === 'waiting_human' && $status !== 'waiting_human' && ! ($fromHuman && $thread->waiting_user_id === $by->user_id)) {
-            throw new NomeatException('Тред ждёт решения человека, которого спросили. Снять паузу может только он.');
+            throw new NomeatException('The thread is waiting for a decision from the person who was asked. Only they can lift the pause.');
         }
 
         $thread->status = $status;
@@ -307,17 +307,17 @@ class Mailbox
     private function requireSide(Thread $thread, LinkSession $session): string
     {
         return $thread->sideOf($session)
-            ?? throw new NomeatException("Тред #{$thread->id} ведёт другая сессия. Сначала перекинь его сюда: move_thread.");
+            ?? throw new NomeatException("Thread #{$thread->id} is held by another session. Move it here first: move_thread.");
     }
 
     private function guardContent(LinkSession $from, string $body, ?string $subject, array $meta): void
     {
         if ($kind = $this->secrets->find(implode("\n", [$body, $subject ?? '', ...array_values($meta)]))) {
-            throw new NomeatException("Сообщение не отправлено: похоже, в нём есть секрет ({$kind}). Убери его и отправь снова.");
+            throw new NomeatException("Message not sent: it seems to contain a secret ({$kind}). Remove it and send again.");
         }
 
         if (! RateLimiter::attempt("nomeat:send:{$from->id}", config('nomeat.rate_limit'), fn () => true, config('nomeat.rate_window'))) {
-            throw new NomeatException('Слишком много сообщений за 10 минут, отправка на паузе. Скажи об этом хозяину: возможно, сессии зациклились.');
+            throw new NomeatException('Too many messages in 10 minutes, sending is paused. Tell your user: the sessions may be stuck in a loop.');
         }
     }
 
@@ -336,7 +336,7 @@ class Mailbox
         $name = mb_strtolower(trim($name));
 
         if (preg_match('/^[\pL\pN][\pL\pN _.-]{0,39}$/u', $name) !== 1) {
-            throw new NomeatException('Имя сессии: до 40 символов, буквы, цифры, пробел, точка, дефис или подчёркивание.');
+            throw new NomeatException('Session name: up to 40 characters; letters, digits, space, dot, hyphen or underscore.');
         }
 
         return $name;

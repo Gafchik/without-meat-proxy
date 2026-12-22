@@ -6,15 +6,15 @@ namespace App\Nomeat;
 class SecretScanner
 {
     private const PATTERNS = [
-        'приватный ключ' => '/-----BEGIN [A-Z ]*PRIVATE KEY/',
-        'ключ Anthropic или OpenAI' => '/\bsk-[A-Za-z0-9_-]{20,}/',
-        'токен GitHub' => '/\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/',
-        'токен GitLab' => '/\bglpat-[A-Za-z0-9_-]{20,}/',
-        'ключ AWS' => '/\b(AKIA|ASIA)[A-Z0-9]{16}\b/',
-        'токен Slack' => '/\bxox[abprs]-[A-Za-z0-9-]{10,}/',
+        'private key' => '/-----BEGIN [A-Z ]*PRIVATE KEY/',
+        'Anthropic or OpenAI key' => '/\bsk-[A-Za-z0-9_-]{20,}/',
+        'GitHub token' => '/\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/',
+        'GitLab token' => '/\bglpat-[A-Za-z0-9_-]{20,}/',
+        'AWS key' => '/\b(AKIA|ASIA)[A-Z0-9]{16}\b/',
+        'Slack token' => '/\bxox[abprs]-[A-Za-z0-9-]{10,}/',
         'JWT' => '/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/',
-        'ключ приложения Laravel' => '/\bbase64:[A-Za-z0-9+\/]{43}=/',
-        'строка из .env с паролем или ключом' => '/^[ \t]*[A-Z][A-Z0-9_]*(PASSWORD|SECRET|TOKEN|API_KEY)[ \t]*=[ \t]*[^\s$<*{]{6,}/m',
+        'Laravel app key' => '/\bbase64:[A-Za-z0-9+\/]{43}=/',
+        '.env line with a password or key' => '/^[ \t]*[A-Z][A-Z0-9_]*(PASSWORD|SECRET|TOKEN|API_KEY)[ \t]*=[ \t]*[^\s$<*{]{6,}/m',
     ];
 
     public function find(string $text): ?string

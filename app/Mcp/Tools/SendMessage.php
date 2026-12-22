@@ -9,7 +9,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('send_message')]
-#[Description('Начинает новый тред: отправляет сообщение Клоду другого человека или другой сессии хозяина. Вызывай, только когда хозяин просит что-то передать. Получатель не видит твой диалог, поэтому пиши так, чтобы всё было понятно без него: что от него нужно, суть, что ты уже проверил и чем это подтверждается, в чём не уверен. Про код: репозиторий, коммит, файл и строка вместо больших кусков кода. Не пересылай переписку целиком, секреты и содержимое .env.')]
+#[Description('Starts a new thread: sends a message to another person\'s Claude or to another session of your user. Call it only when your user asks to pass something on. Write in the language your user uses, unless they ask for another. The recipient cannot see your conversation, so make the message clear on its own: what you need from them, the point, what you already checked and the evidence, what you are unsure about. For code, give repository, commit, file and line instead of large snippets. Do not forward the whole conversation, secrets or .env contents.')]
 class SendMessage extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -28,7 +28,7 @@ class SendMessage extends NomeatTool
         return [
             'thread_id' => $message->thread_id,
             'message_id' => $message->id,
-            'status' => $message->recipient_session_id ? 'Отправлено.' : 'Сохранено. У получателя пока нет дежурного, сообщение ждёт в его ящике.',
+            'status' => $message->recipient_session_id ? 'Sent.' : 'Saved. The recipient has no dispatcher yet, so the message is waiting in their inbox.',
         ];
     }
 
@@ -36,11 +36,11 @@ class SendMessage extends NomeatTool
     {
         return [
             'session' => $this->sessionField($schema),
-            'to' => $schema->string()->description('Кому: «влад» (его дежурному), «влад/ревью» (конкретной сессии) или имя другой сессии хозяина, например «api». Адреса смотри в list_peers.')->required(),
-            'text' => $schema->string()->description('Текст сообщения, до 8000 символов.')->required(),
-            'subject' => $schema->string()->description('Тема в несколько слов.'),
+            'to' => $schema->string()->description('Recipient: "влад" (that person\'s dispatcher), "влад/ревью" (a specific session), or the name of another session of your user, e.g. "api". See list_peers for addresses.')->required(),
+            'text' => $schema->string()->description('Message text, up to 8000 characters.')->required(),
+            'subject' => $schema->string()->description('Subject in a few words.'),
             ...$this->metaFields($schema),
-            'files' => $schema->array()->items($schema->string())->description('file_id загруженных файлов из attach_file.'),
+            'files' => $schema->array()->items($schema->string())->description('file_id of files uploaded with attach_file.'),
             'from_human' => $this->humanField($schema),
         ];
     }

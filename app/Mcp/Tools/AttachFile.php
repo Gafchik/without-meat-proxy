@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('attach_file')]
-#[Description('Готовит отправку любого файла: скриншота, лога, архива, документа. Возвращает команду curl. Выполни её, подставив путь к файлу на диске, и передай file_id в files у send_message или reply. Содержимое файла в аргументы не пиши. Для картинки, которую хозяин вставил в чат, возьми её путь на диске. Если отправляешь другому человеку, сначала сам посмотри файл: при виде токена, пароля или личных данных спроси хозяина.')]
+#[Description('Prepares any file for sending: a screenshot, log, archive, document. Returns a curl command. Run it with the path of the file on disk, then pass file_id in files of send_message or reply. Never write file contents into arguments. For an image your user pasted into the chat, use its path on disk. Before sending to another person, look at the file yourself: if you see a token, password or personal data, ask your user first.')]
 class AttachFile extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -22,8 +22,8 @@ class AttachFile extends NomeatTool
         return [
             'file_id' => $file->id,
             'name' => $file->name,
-            'run' => "curl -sS -T 'ПУТЬ_К_ФАЙЛУ' '{$url}'",
-            'limits' => 'До '.Number::fileSize(config('nomeat.max_file')).'. Ссылка одноразовая, действует '.config('nomeat.upload_minutes').' минут.',
+            'run' => "curl -sS -T 'PATH_TO_FILE' '{$url}'",
+            'limits' => 'Up to '.Number::fileSize(config('nomeat.max_file')).'. The link works once and expires in '.config('nomeat.upload_minutes').' minutes.',
         ];
     }
 
@@ -31,7 +31,7 @@ class AttachFile extends NomeatTool
     {
         return [
             'session' => $this->sessionField($schema),
-            'name' => $schema->string()->description('Имя файла, которое увидит получатель, с расширением.')->required(),
+            'name' => $schema->string()->description('File name the recipient will see, with extension.')->required(),
         ];
     }
 }

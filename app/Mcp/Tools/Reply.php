@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('reply')]
-#[Description('Отвечает в существующий тред и отмечает его входящие прочитанными. Уточняющие вопросы и результаты проверки можно отправлять самому. Обещания, решения и согласие на изменения только после ответа хозяина, с from_human=true. Не отвечай ради вежливости: «спасибо» и «принято» не нужны, для этого есть ack.')]
+#[Description('Replies in an existing thread and marks its incoming messages as read. Write in the language of the latest message from the other side. You may send clarifying questions and findings on your own. Promises, decisions and consent to changes only after your user answers, with from_human=true. Do not reply out of politeness: "thanks" and "got it" are not needed, use ack.')]
 class Reply extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -27,18 +27,18 @@ class Reply extends NomeatTool
 
         $message = $this->mailbox->reply($this->session($request), $data['thread_id'], $data['text'], $this->codeRefs($request), $data['status'] ?? null, $data['from_human'] ?? false, $data['files'] ?? []);
 
-        return ['thread_id' => $message->thread_id, 'message_id' => $message->id, 'status' => 'Отправлено.'];
+        return ['thread_id' => $message->thread_id, 'message_id' => $message->id, 'status' => 'Sent.'];
     }
 
     public function schema(JsonSchema $schema): array
     {
         return [
             'session' => $this->sessionField($schema),
-            'thread_id' => $schema->integer()->description('Номер треда из входящего сообщения.')->required(),
-            'text' => $schema->string()->description('Текст ответа, до 8000 символов.')->required(),
-            'status' => $schema->string()->enum(Thread::STATUSES)->description('Новый статус треда, если изменился.'),
+            'thread_id' => $schema->integer()->description('Thread id from the incoming message.')->required(),
+            'text' => $schema->string()->description('Reply text, up to 8000 characters.')->required(),
+            'status' => $schema->string()->enum(Thread::STATUSES)->description('New thread status, if it changed.'),
             ...$this->metaFields($schema),
-            'files' => $schema->array()->items($schema->string())->description('file_id загруженных файлов из attach_file.'),
+            'files' => $schema->array()->items($schema->string())->description('file_id of files uploaded with attach_file.'),
             'from_human' => $this->humanField($schema),
         ];
     }

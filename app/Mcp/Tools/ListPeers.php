@@ -10,7 +10,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('list_peers')]
-#[Description('Показывает, кому можно написать: все сессии хозяина и открытые сессии других людей, кто из них в сети и чем занят.')]
+#[Description('Shows who can be written to: all sessions of your user and public sessions of other people, who is online and what they are working on.')]
 class ListPeers extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -26,7 +26,7 @@ class ListPeers extends NomeatTool
                 'sessions' => $sessions->get($person->id, collect())->map(fn ($session) => [
                     'address' => $session->label(),
                     'online' => $presence->online($session),
-                    'last_seen' => $session->last_seen_at?->diffForHumans(),
+                    'last_seen' => $session->last_seen_at?->locale('en')->diffForHumans(),
                     'about' => $session->about,
                 ])->values(),
             ]),

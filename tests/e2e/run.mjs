@@ -96,12 +96,12 @@ try {
     writeFileSync(path(dir, 'huge.bin'), Buffer.alloc(101 * 1024 * 1024))
     const up = async file => {
       const f = await a('attach_file', { session: 'ревью', name: `скрин ${file}` })
-      const out = execFileSync('/bin/sh', ['-c', f.run.replace('ПУТЬ_К_ФАЙЛУ', path(dir, file))], { encoding: 'utf8' })
+      const out = execFileSync('/bin/sh', ['-c', f.run.replace('PATH_TO_FILE', path(dir, file))], { encoding: 'utf8' })
       return { id: f.file_id, out }
     }
-    assert.match((await up('huge.bin')).out, /больше 100 MB/)
+    assert.match((await up('huge.bin')).out, /larger than 100 MB/)
     const big = await up('big.bin')
-    assert.match(big.out, /Загружено/)
+    assert.match(big.out, /Uploaded/)
     const seen = api.frames.length
     assert.ok(!(await a('reply', { session: 'ревью', thread_id: sent.thread_id, text: 'лови', files: [big.id] })).error)
     await until(() => api.frames.length === seen + 1, 'сообщение с файлом')

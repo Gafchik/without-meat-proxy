@@ -9,7 +9,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('ack')]
-#[Description('Отмечает сообщения обработанными, когда отвечать не нужно. Пока сообщение не отмечено, оно придёт снова при следующем подключении.')]
+#[Description('Marks messages as handled when no answer is needed. Until a message is marked, it arrives again on the next connection.')]
 class Ack extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -26,7 +26,7 @@ class Ack extends NomeatTool
     {
         return [
             'session' => $this->sessionField($schema),
-            'message_ids' => $schema->array()->items($schema->integer())->description('Номера сообщений.')->required(),
+            'message_ids' => $schema->array()->items($schema->integer())->description('Message ids.')->required(),
         ];
     }
 }

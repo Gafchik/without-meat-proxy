@@ -22,14 +22,14 @@ class FileController
             return $this->text($e->getMessage(), 422);
         }
 
-        return $this->text("Загружено. Теперь передай files=[\"{$attachment->id}\"] в send_message или reply."
-            .($secret ? " Внимание: похоже, в файле есть секрет ({$secret}). Не отправляй его, пока не спросишь хозяина." : ''));
+        return $this->text("Uploaded. Now pass files=[\"{$attachment->id}\"] to send_message or reply."
+            .($secret ? " Warning: the file seems to contain a secret ({$secret}). Do not send it until you have asked your user." : ''));
     }
 
     public function download(Attachment $attachment): Response|StreamedResponse
     {
         if ($attachment->purged_at || ! $this->files->disk()->exists($attachment->path())) {
-            return $this->text('Файла больше нет.', 410);
+            return $this->text('The file is gone.', 410);
         }
 
         return $this->files->disk()->download($attachment->path(), $attachment->name, [

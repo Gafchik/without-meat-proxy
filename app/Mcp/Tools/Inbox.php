@@ -9,7 +9,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('inbox')]
-#[Description('Показывает необработанные сообщения этой сессии. Обычно они приходят сами, вызывай по просьбе хозяина или если мог что-то пропустить.')]
+#[Description('Shows messages this session has not handled yet. They normally arrive on their own; call this when your user asks or when you may have missed something.')]
 class Inbox extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -23,7 +23,7 @@ class Inbox extends NomeatTool
     {
         return [
             'session' => $this->sessionField($schema),
-            'all' => $schema->boolean()->description('true: по всем сессиям хозяина.'),
+            'all' => $schema->boolean()->description('true: across all sessions of your user.'),
         ];
     }
 }

@@ -25,7 +25,7 @@ class Files
     public function reserve(LinkSession $session, string $name): array
     {
         if (! RateLimiter::attempt("nomeat:files:{$session->id}", config('nomeat.rate_limit'), fn () => true, config('nomeat.rate_window'))) {
-            throw new NomeatException('Слишком много файлов за 10 минут. Подожди или отправь архивом.');
+            throw new NomeatException('Too many files in 10 minutes. Wait, or send them as one archive.');
         }
 
         $attachment = Attachment::create(['user_id' => $session->user_id, 'name' => $this->safeName($name)]);
@@ -41,7 +41,7 @@ class Files
     {
         // Claimed first, so the same link cannot replace a file that is already there
         if (Attachment::whereKey($attachment->id)->whereNull('uploaded_at')->update(['uploaded_at' => now()]) === 0) {
-            throw new NomeatException('Этот файл уже загружен. Для другого файла вызови attach_file ещё раз.');
+            throw new NomeatException('This file is already uploaded. For another file, call attach_file again.');
         }
 
         $max = config('nomeat.max_file');
@@ -52,7 +52,7 @@ class Files
             // Through the query: the model in memory does not know it was claimed
             Attachment::whereKey($attachment->id)->update(['uploaded_at' => null]);
 
-            throw new NomeatException($size === 0 ? 'Файл пустой, проверь путь.' : 'Файл больше '.Number::fileSize($max).'. Сожми его или отправь нужную часть.');
+            throw new NomeatException($size === 0 ? 'The file is empty, check the path.' : 'The file is larger than '.Number::fileSize($max).'. Compress it or send only the relevant part.');
         }
 
         rewind($target);
@@ -79,7 +79,7 @@ class Files
             ->update(['message_id' => $message->id]);
 
         if ($attached !== count($ids)) {
-            throw new NomeatException('Сообщение не отправлено: какой-то из файлов не загружен или уже отправлен. Вызови attach_file и выполни команду загрузки для каждого файла.');
+            throw new NomeatException('Message not sent: one of the files is not uploaded or was already sent. Call attach_file and run the upload command for each file.');
         }
     }
 
@@ -87,7 +87,7 @@ class Files
     public function describe(Message $message): array
     {
         return $message->attachments->map(fn (Attachment $file) => $file->name.', '.Number::fileSize($file->size, maxPrecision: 1).': '.(
-            $file->purged_at ? 'удалён, срок хранения истёк' : $this->sign('files.download', $file, now()->addHours(config('nomeat.download_hours')))
+            $file->purged_at ? 'deleted, storage period expired' : $this->sign('files.download', $file, now()->addHours(config('nomeat.download_hours')))
         ))->all();
     }
 

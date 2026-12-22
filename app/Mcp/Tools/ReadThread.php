@@ -9,7 +9,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('read_thread')]
-#[Description('Показывает статус и переписку треда, последние 50 сообщений.')]
+#[Description('Shows the status and messages of a thread, the last 50.')]
 class ReadThread extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -27,6 +27,6 @@ class ReadThread extends NomeatTool
 
     public function schema(JsonSchema $schema): array
     {
-        return ['thread_id' => $schema->integer()->description('Номер треда.')->required()];
+        return ['thread_id' => $schema->integer()->description('Thread id.')->required()];
     }
 }

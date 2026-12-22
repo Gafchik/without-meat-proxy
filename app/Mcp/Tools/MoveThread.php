@@ -10,7 +10,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('move_thread')]
-#[Description('Передаёт тред другой сессии того же хозяина вместе с историей. Та сессия получит сообщение сама, пересказывать не нужно.')]
+#[Description('Hands a thread, with its history, to another session of the same user. That session receives the message on its own; there is no need to retell it.')]
 class MoveThread extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -31,8 +31,8 @@ class MoveThread extends NomeatTool
     {
         return [
             'session' => $this->sessionField($schema),
-            'thread_id' => $schema->integer()->description('Номер треда.')->required(),
-            'to' => $schema->string()->description('Имя сессии хозяина, например «api».')->required(),
+            'thread_id' => $schema->integer()->description('Thread id.')->required(),
+            'to' => $schema->string()->description('Name of your user\'s session, e.g. "api".')->required(),
         ];
     }
 }
