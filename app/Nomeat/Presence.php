@@ -1,0 +1,30 @@
+<?php
+
+namespace App\Nomeat;
+
+use App\Models\LinkSession;
+use Illuminate\Support\Facades\Cache;
+
+/** Who has an open socket right now. The socket server keeps the marks alive. */
+class Presence
+{
+    public function online(LinkSession $session): bool
+    {
+        return Cache::has($this->key($session->id));
+    }
+
+    public function mark(int $sessionId): void
+    {
+        Cache::put($this->key($sessionId), true, config('nomeat.presence_ttl'));
+    }
+
+    public function clear(int $sessionId): void
+    {
+        Cache::forget($this->key($sessionId));
+    }
+
+    private function key(int $sessionId): string
+    {
+        return "nomeat:online:{$sessionId}";
+    }
+}

@@ -1,0 +1,188 @@
+<?php
+
+namespace App\Nomeat;
+
+use App\Models\LinkSession;
+use Illuminate\Support\Facades\DB;
+use Throwable;
+use Workerman\Connection\TcpConnection;
+use Workerman\Protocols\Http\Request;
+use Workerman\Redis\Client as RedisClient;
+use Workerman\Timer;
+use Workerman\Worker;
+
+/**
+ * One-way socket: the server talks, Claude's Monitor listens.
+ *
+ * Every text frame wakes a Claude session and costs it a turn, so nothing but
+ * real messages may be sent as text. Keep-alive uses protocol-level pings.
+ */
+class SocketServer
+{
+    public const CLOSE_REPLACED = 4001;
+
+    public const CLOSE_BAD_TICKET = 4003;
+
+    private const PING_EVERY = 20;
+
+    private const SWEEP_EVERY = 5;
+
+    private const MAX_BURST = 20;
+
+    /** @var array<int, TcpConnection> session id => its only connection */
+    private array $connections = [];
+
+    public function __construct(
+        private Mailbox $mailbox,
+        private Presence $presence,
+        private Tickets $tickets,
+    ) {}
+
+    public function run(): void
+    {
+        global $argv;
+        $argv = ['nomeat', 'start'];
+
+        Worker::$pidFile = storage_path('framework/nomeat-socket.pid');
+        Worker::$logFile = storage_path('logs/socket.log');
+
+        $worker = new Worker(config('nomeat.ws_listen'));
+        $worker->name = 'nomeat-socket';
+        $worker->count = 1;
+        $worker->onWorkerStart = fn () => $this->started();
+        $worker->onWebSocketConnected = fn (TcpConnection $c, Request $r) => $this->safely(fn () => $this->opened($c, $r));
+        $worker->onWebSocketPong = function (TcpConnection $c): void {
+            $c->nomeatPongAt = time();
+        };
+        $worker->onMessage = static function (): void {};
+        $worker->onClose = fn (TcpConnection $c) => $this->safely(fn () => $this->closed($c));
+
+        Worker::runAll();
+    }
+
+    private function started(): void
+    {
+        // The process was forked: it must not share the parent's database connection
+        DB::purge();
+
+        $redis = config('database.redis.default');
+        $client = new RedisClient("redis://{$redis['host']}:{$redis['port']}");
+
+        if (! empty($redis['password'])) {
+            $client->auth($redis['password']);
+        }
+
+        $client->subscribe([Waker::CHANNEL], fn ($channel, $id) => $this->safely(fn () => $this->deliver((int) $id)));
+
+        // Covers wake-ups lost while Redis was unavailable
+        Timer::add(self::SWEEP_EVERY, fn () => $this->safely(function (): void {
+            foreach (array_keys($this->connections) as $id) {
+                $this->deliver($id);
+            }
+        }));
+
+        Timer::add(self::PING_EVERY, fn () => $this->safely($this->heartbeat(...)));
+    }
+
+    private function opened(TcpConnection $connection, Request $request): void
+    {
+        $ticket = preg_match('#^/listen/([A-Za-z0-9]{48})$#', $request->path(), $m) ? $m[1] : null;
+        $id = $ticket ? $this->tickets->redeem($ticket) : null;
+
+        if ($id === null || ! LinkSession::whereKey($id)->exists()) {
+            $this->closeWith($connection, self::CLOSE_BAD_TICKET, 'ticket expired, call connect again');
+
+            return;
+        }
+
+        $previous = $this->connections[$id] ?? null;
+
+        $connection->nomeatSession = $id;
+        $connection->nomeatPongAt = time();
+        $connection->nomeatSent = [];
+        $this->connections[$id] = $connection;
+
+        if ($previous) {
+            $this->closeWith($previous, self::CLOSE_REPLACED, 'replaced by a newer connection');
+        }
+
+        $this->presence->mark($id);
+        LinkSession::whereKey($id)->update(['last_seen_at' => now()]);
+        $this->deliver($id);
+    }
+
+    private function closed(TcpConnection $connection): void
+    {
+        $id = $connection->nomeatSession ?? null;
+
+        // A replaced connection must not mark its successor as offline
+        if ($id === null || ($this->connections[$id] ?? null) !== $connection) {
+            return;
+        }
+
+        unset($this->connections[$id]);
+        $this->presence->clear($id);
+        LinkSession::whereKey($id)->update(['last_seen_at' => now()]);
+    }
+
+    private function deliver(int $id): void
+    {
+        $connection = $this->connections[$id] ?? null;
+
+        if (! $connection) {
+            return;
+        }
+
+        $session = LinkSession::find($id);
+
+        if (! $session) {
+            $connection->close();
+
+            return;
+        }
+
+        $messages = $this->mailbox->pendingFor($session)
+            ->with('thread', 'attachments')
+            ->whereNotIn('id', array_keys($connection->nomeatSent))
+            ->limit(self::MAX_BURST)
+            ->get();
+
+        foreach ($messages as $message) {
+            if ($connection->send(Frame::message($message)) === false) {
+                return;
+            }
+
+            $connection->nomeatSent[$message->id] = true;
+            $message->update(['delivered_at' => now()]);
+        }
+    }
+
+    private function heartbeat(): void
+    {
+        foreach ($this->connections as $id => $connection) {
+            if (time() - $connection->nomeatPongAt > self::PING_EVERY * 3) {
+                $connection->destroy();
+
+                continue;
+            }
+
+            $connection->send("\x89\x00", true);
+            $this->presence->mark($id);
+        }
+    }
+
+    private function closeWith(TcpConnection $connection, int $code, string $reason): void
+    {
+        $payload = pack('n', $code).$reason;
+        $connection->close("\x88".chr(strlen($payload)).$payload, true);
+    }
+
+    private function safely(callable $callback): void
+    {
+        try {
+            $callback();
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
+}

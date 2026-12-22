@@ -1,0 +1,149 @@
+// End-to-end check against running containers: node tests/e2e/run.mjs
+// Creates two temporary people and removes them (with their threads) at the end.
+import { execFileSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join as path } from 'node:path'
+
+const MCP = process.env.NOMEAT_MCP ?? 'http://127.0.0.1:8090/mcp'
+const artisan = (...args) => execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'artisan', ...args], { encoding: 'utf8' }).trim()
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const run = Date.now().toString(36)
+const [A, B] = [`e2ea${run}`, `e2eb${run}`]
+
+async function until(check, what, ms = 8000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) { if (check()) return; await sleep(20) }
+  assert.fail(`не дождались: ${what}`)
+}
+
+const caller = token => async (name, args = {}) => {
+  const res = await fetch(MCP, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  })
+  const { result, error } = await res.json()
+  assert.ok(result, `${name}: ${res.status} ${JSON.stringify(error)}`)
+  const text = result.content[0].text
+  return result.isError ? { error: text } : JSON.parse(text)
+}
+
+function listen(url) {
+  const ws = new WebSocket(url)
+  const l = { ws, frames: [], closed: null }
+  ws.onmessage = e => l.frames.push(e.data)
+  ws.onclose = e => { l.closed = e.code }
+  ws.onerror = () => {}
+  return l
+}
+
+async function join(call, name, extra = {}) {
+  const c = await call('connect', { name, ...extra })
+  assert.ok(!c.error, c.error)
+  const l = listen(c.next_step.monitor.ws.url)
+  l.info = c
+  await until(() => l.ws.readyState === 1, `сокет ${name}`)
+  await sleep(100)
+  return l
+}
+
+const step = name => console.log(`✓ ${name}`)
+
+try {
+  const a = caller(artisan('nomeat:user', A))
+  const b = caller(artisan('nomeat:user', B))
+
+  assert.equal((await fetch(MCP, { method: 'POST', body: '{}' })).status, 401)
+  step('без токена не пускает')
+
+  const review = await join(a, 'ревью')
+  await b('connect', { name: 'дежурный' })
+  await a('send_message', { session: 'ревью', to: B, text: 'написано, пока дежурный офлайн' })
+  const duty = await join(b, 'дежурный')
+  await until(() => duty.frames.length === 1, 'накопленное сообщение')
+  step('накопленное приходит при подключении')
+
+  const again = listen(duty.info.next_step.monitor.ws.url)
+  await until(() => again.closed === 4003, 'отказ по использованной ссылке')
+  step('ссылка на сокет одноразовая')
+
+  const api = await join(b, 'api', { about: 'чинит оплату' })
+  const people = (await b('list_peers')).people.find(p => p.handle === B)
+  assert.deepEqual(people.sessions.map(s => [s.address, s.online]).sort(), [[`${B}/api`, true], [`${B}/дежурный`, true]])
+  step('список показывает, кто в сети')
+
+  const t0 = performance.now()
+  const sent = await a('send_message', { session: 'ревью', to: B, text: 'двойное списание', file: 'app/OrderService.php:142' })
+  await until(() => duty.frames.length === 2, 'сообщение дежурному')
+  console.log(`  отправка и доставка: ${Math.round(performance.now() - t0)} мс`)
+  assert.match(duty.frames[1], /file: app\/OrderService\.php:142/)
+
+  assert.ok((await b('move_thread', { session: 'дежурный', thread_id: sent.thread_id, to: 'api' })).online)
+  await until(() => api.frames.length === 1, 'тред у api')
+  assert.match(api.frames[0], /двойное списание/)
+  await b('reply', { session: 'api', thread_id: sent.thread_id, text: 'подтверждаю', status: 'confirmed' })
+  await until(() => review.frames.length === 1, 'ответ в ревью')
+  step('дежурный → api → ответ вернулся отправителю')
+
+  // The same commands Claude runs: curl up, curl down
+  const dir = mkdtempSync(path(tmpdir(), 'nomeat-'))
+  try {
+    const sha = f => createHash('sha256').update(readFileSync(f)).digest('hex')
+    writeFileSync(path(dir, 'big.bin'), randomBytes(60 * 1024 * 1024))
+    writeFileSync(path(dir, 'huge.bin'), Buffer.alloc(101 * 1024 * 1024))
+    const up = async file => {
+      const f = await a('attach_file', { session: 'ревью', name: `скрин ${file}` })
+      const out = execFileSync('/bin/sh', ['-c', f.run.replace('ПУТЬ_К_ФАЙЛУ', path(dir, file))], { encoding: 'utf8' })
+      return { id: f.file_id, out }
+    }
+    assert.match((await up('huge.bin')).out, /больше 100 MB/)
+    const big = await up('big.bin')
+    assert.match(big.out, /Загружено/)
+    const seen = api.frames.length
+    assert.ok(!(await a('reply', { session: 'ревью', thread_id: sent.thread_id, text: 'лови', files: [big.id] })).error)
+    await until(() => api.frames.length === seen + 1, 'сообщение с файлом')
+    const link = api.frames.at(-1).match(/^📎 скрин big\.bin, 60 MB: (\S+)$/m)[1]
+    execFileSync('curl', ['-fsS', '-o', path(dir, 'got.bin'), link])
+    assert.equal(sha(path(dir, 'got.bin')), sha(path(dir, 'big.bin')))
+    await b('ack', { session: 'api', message_ids: (await b('inbox', { session: 'api' })).messages.map(m => m.message_id) })
+    step('файл 60 МБ дошёл без изменений, 101 МБ отклонён')
+  } finally {
+    rmSync(dir, { recursive: true })
+  }
+
+  const next = await join(b, 'api', { session_key: api.info.session_key })
+  await until(() => api.closed === 4001, 'старое соединение закрыто')
+  assert.ok((await b('connect', { name: 'api' })).error)
+  assert.ok((await b('list_peers')).people.find(p => p.handle === B).sessions.find(s => s.address.endsWith('/api')).online)
+  step('переподключение по ключу, чужой чат имя не займёт')
+
+  await sleep(200)
+  assert.equal(next.frames.length, 0)
+  step('обработанное повторно не приходит')
+
+  const before = duty.frames.length
+  const burst = await join(a, 'пачка')
+  for (let i = 1; i <= 30; i++) assert.ok(!(await a('send_message', { session: 'пачка', to: B, text: `№${i}` })).error)
+  await until(() => duty.frames.length === before + 30, '30 сообщений подряд')
+  assert.deepEqual(duty.frames.slice(before).map(f => +f.match(/№(\d+)/)[1]), Array.from({ length: 30 }, (_, i) => i + 1))
+  assert.ok((await a('send_message', { session: 'пачка', to: B, text: '31' })).error)
+  step('30 подряд пришли по порядку, 31-е притормозил лимит')
+
+  const quiet = [review, duty, next, burst].map(l => l.frames.length)
+  await sleep(23000)
+  assert.deepEqual([review, duty, next, burst].map(l => l.frames.length), quiet)
+  assert.ok([review, duty, next, burst].every(l => l.closed === null))
+  step('в тишине сокет держится и Клода не будит')
+
+  duty.ws.close()
+  await sleep(300)
+  assert.equal((await b('list_peers')).people.find(p => p.handle === B).sessions.find(s => s.address.endsWith('/дежурный')).online, false)
+  step('отключился, значит, не в сети')
+  for (const l of [review, next, burst]) l.ws.close()
+  console.log('\nВсё прошло.')
+} finally {
+  artisan('tinker', `--execute=App\\Models\\Attachment::whereIn('user_id', App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->select('id'))->get()->each(function ($f) { app(App\\Nomeat\\Files::class)->disk()->delete($f->path()); $f->delete(); }); App\\Models\\User::whereIn('handle', ['${A}', '${B}'])->get()->each(function ($u) { $u->tokens()->delete(); $u->delete(); });`)
+}

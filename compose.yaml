@@ -1,0 +1,63 @@
+name: nomeat
+
+x-app: &app
+  build: { context: ., dockerfile: docker/Dockerfile }
+  image: nomeat-app
+  env_file: .env
+  volumes: [".:/app"]
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  app:
+    <<: *app
+    command: sh -c "php artisan migrate --force && exec frankenphp run --config /etc/frankenphp/Caddyfile"
+    ports: ["127.0.0.1:8090:8090"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/up"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  socket:
+    <<: *app
+    command: php artisan nomeat:socket
+    ports: ["127.0.0.1:8091:8091"]
+    healthcheck: { disable: true }
+    depends_on:
+      app: { condition: service_healthy }
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+    healthcheck: { disable: true }
+    depends_on:
+      app: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres:
