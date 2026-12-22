@@ -74,8 +74,10 @@ class SocketServer
 
         $client->subscribe([Waker::CHANNEL], fn ($channel, $id) => $this->safely(fn () => $this->deliver((int) $id)));
 
-        // Covers wake-ups lost while Redis was unavailable
+        // Collects answers when time is up and covers wake-ups lost while Redis was unavailable
         Timer::add(self::SWEEP_EVERY, fn () => $this->safely(function (): void {
+            $this->mailbox->closeDuePolls();
+
             foreach (array_keys($this->connections) as $id) {
                 $this->deliver($id);
             }

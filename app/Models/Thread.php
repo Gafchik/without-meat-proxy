@@ -6,14 +6,25 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['subject', 'status', 'waiting_user_id', 'auto_streak', 'from_user_id', 'from_session_id', 'to_user_id', 'to_session_id'])]
+#[Fillable(['subject', 'status', 'waiting_user_id', 'auto_streak', 'from_user_id', 'from_session_id', 'to_user_id', 'to_session_id', 'kind', 'poll_thread_id', 'closes_at'])]
 class Thread extends Model
 {
-    public const STATUSES = ['open', 'researching', 'waiting_human', 'confirmed', 'not_a_bug', 'fixed', 'closed'];
+    public const STATUSES = ['open', 'researching', 'waiting_human', 'confirmed', 'not_a_bug', 'fixed', 'accepted', 'declined', 'done', 'closed'];
+
+    protected function casts(): array
+    {
+        return ['closes_at' => 'datetime'];
+    }
 
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class);
+    }
+
+    /** Threads with the individual recipients of a question to everyone. */
+    public function questions(): HasMany
+    {
+        return $this->hasMany(self::class, 'poll_thread_id');
     }
 
     public function involves(User $user): bool

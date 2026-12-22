@@ -3,12 +3,15 @@
 namespace Tests\Feature;
 
 use App\Mcp\NomeatServer;
+use App\Mcp\Tools\AskEveryone;
 use App\Mcp\Tools\Connect;
+use App\Mcp\Tools\HandOffTask;
 use App\Mcp\Tools\Inbox;
 use App\Mcp\Tools\ListPeers;
 use App\Mcp\Tools\MoveThread;
 use App\Mcp\Tools\ReadThread;
 use App\Mcp\Tools\Reply;
+use App\Mcp\Tools\SearchThreads;
 use App\Mcp\Tools\SendMessage;
 use App\Mcp\Tools\SetStatus;
 use App\Models\LinkSession;
@@ -19,6 +22,7 @@ use App\Nomeat\Files;
 use App\Nomeat\Frame;
 use App\Nomeat\Mailbox;
 use App\Nomeat\Presence;
+use App\Nomeat\ThreadSearch;
 use App\Nomeat\Tickets;
 use App\Nomeat\Waker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -348,6 +352,92 @@ class NomeatTest extends TestCase
         $this->assertSame(1, app(Files::class)->purge());
         Storage::disk('local')->assertMissing("files/{$sent}");
         $this->assertStringContainsString('deleted', Frame::message(Message::sole()));
+    }
+
+    public function test_search_ranks_threads_and_shows_only_own_ones(): void
+    {
+        $this->connect($this->vlad, 'ревью');
+        $this->connect($this->zhenya, 'дежурный');
+        $this->send($this->vlad, 'ревью', 'женя', 'OrderService падает');
+        $this->send($this->vlad, 'ревью', 'женя', 'OrderService: двойное списание');
+        $outsider = User::factory()->create(['handle' => 'олег']);
+
+        $search = fn (User $user, string $query) => $this->tool($user, SearchThreads::class, ['query' => $query]);
+
+        $search($this->zhenya, 'orderservice списание')->assertOk()
+            ->assertSee('"thread_id":2')->assertSee('"thread_id":1')->assertSee('двойное');
+        $found = app(ThreadSearch::class)->find($this->zhenya, 'orderservice списание');
+        $this->assertSame([2, 1], $found->pluck('thread.id')->all());
+        $this->assertCount(0, app(ThreadSearch::class)->find($outsider, 'orderservice'));
+        $search($this->zhenya, 'a b')->assertHasErrors();
+    }
+
+    public function test_task_handoff_carries_sections_and_instructions(): void
+    {
+        $review = $this->connect($this->vlad, 'ревью');
+        $this->connect($this->zhenya, 'дежурный');
+
+        $task = ['session' => 'ревью', 'to' => 'женя', 'title' => 'оплата', 'goal' => 'цель', 'done' => 'половина', 'remaining' => 'остаток', 'branch' => 'fix/pay'];
+        $this->tool($this->vlad, HandOffTask::class, [...$task, 'done' => str_repeat('я', 8000)])->assertHasErrors();
+        $this->tool($this->vlad, HandOffTask::class, $task)->assertOk();
+
+        $message = Message::sole();
+        $this->assertSame("Goal:\nцель\n\nDone:\nполовина\n\nRemaining:\nостаток", $message->body);
+        $this->assertStringContainsString('this is a task handoff', Frame::message($message));
+        $this->assertStringContainsString('branch: fix/pay', Frame::message($message));
+
+        $this->tool($this->zhenya, Reply::class, ['session' => 'дежурный', 'thread_id' => 1, 'text' => 'беру', 'status' => 'accepted', 'from_human' => true])->assertOk();
+        $answer = app(Mailbox::class)->pendingFor($review)->sole();
+        $this->assertSame('accepted', $answer->thread->status);
+        $this->assertStringNotContainsString('What to do', Frame::message($answer));
+    }
+
+    public function test_answers_to_everyone_come_back_as_one_message(): void
+    {
+        $oleg = User::factory()->create(['handle' => 'олег']);
+        $asker = $this->connect($this->vlad, 'ревью');
+        $this->connect($this->zhenya, 'дежурный');
+        $this->connect($oleg, 'дежурный');
+
+        $this->tool($this->vlad, AskEveryone::class, ['session' => 'ревью', 'question' => 'падает?'])->assertOk()->assertSee('"asked":2');
+        $poll = Thread::where('kind', 'poll')->sole();
+        [$first, $second] = $poll->questions()->orderBy('id')->pluck('id')->all();
+        $this->assertStringContainsString('went to everyone', Frame::message(Message::firstWhere('thread_id', $first)));
+
+        $this->tool($this->zhenya, Reply::class, ['session' => 'дежурный', 'thread_id' => $first, 'text' => "да\nолег/дежурный: нет"])->assertOk();
+        $this->assertCount(0, app(Mailbox::class)->pendingFor($asker)->get());
+
+        $this->tool($oleg, Reply::class, ['session' => 'дежурный', 'thread_id' => $second, 'text' => 'нет'])->assertOk();
+        $summary = app(Mailbox::class)->pendingFor($asker)->sole();
+        $this->assertSame('closed', $poll->fresh()->status);
+        $this->assertStringContainsString('Answered 2 of 2.', $summary->body);
+        $this->assertStringContainsString("> да\n> олег/дежурный: нет", $summary->body);
+
+        // Late additions arrive like ordinary messages, and the collecting thread takes no replies
+        $this->tool($oleg, Reply::class, ['session' => 'дежурный', 'thread_id' => $second, 'text' => 'ой, да'])->assertOk();
+        $this->assertCount(2, app(Mailbox::class)->pendingFor($asker)->get());
+        $this->tool($this->vlad, Reply::class, ['session' => 'ревью', 'thread_id' => $poll->id, 'text' => 'x'])->assertHasErrors();
+    }
+
+    public function test_question_closes_by_time_or_on_request_and_names_the_silent(): void
+    {
+        $asker = $this->connect($this->vlad, 'ревью');
+        $ask = fn () => $this->tool($this->vlad, AskEveryone::class, ['session' => 'ревью', 'question' => 'падает?', 'wait_minutes' => 5])->assertOk();
+
+        $ask();
+        app(Mailbox::class)->closeDuePolls();
+        $this->assertCount(0, app(Mailbox::class)->pendingFor($asker)->get());
+
+        $this->travel(6)->minutes();
+        app(Mailbox::class)->closeDuePolls();
+        app(Mailbox::class)->closeDuePolls();
+        $this->assertStringContainsString('No answer: женя.', app(Mailbox::class)->pendingFor($asker)->sole()->body);
+
+        $ask();
+        $poll = Thread::where('kind', 'poll')->latest('id')->first();
+        $this->tool($this->vlad, SetStatus::class, ['session' => 'ревью', 'thread_id' => $poll->id, 'status' => 'fixed'])->assertHasErrors();
+        $this->tool($this->vlad, SetStatus::class, ['session' => 'ревью', 'thread_id' => $poll->id, 'status' => 'closed'])->assertOk();
+        $this->assertCount(2, app(Mailbox::class)->pendingFor($asker)->get());
     }
 
     /** Prompts are English; only names and phrases a person may say stay in Russian. */

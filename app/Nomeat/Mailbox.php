@@ -67,7 +67,7 @@ class Mailbox
             ?? throw new NomeatException("There is no session \"{$name}\". Call connect first.");
     }
 
-    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = []): Message
+    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = [], string $kind = 'message'): Message
     {
         [$user, $session] = $this->resolveAddress($from->user, $to);
 
@@ -75,10 +75,15 @@ class Mailbox
             throw new NomeatException('A session cannot write to itself.');
         }
 
+        if (mb_strlen($body) > config('nomeat.max_body')) {
+            throw new NomeatException('The text is longer than '.config('nomeat.max_body').' characters in total. Shorten it or attach the details as a file.');
+        }
+
         $this->guardContent($from, $body, $subject, $meta);
 
-        $message = DB::transaction(function () use ($from, $user, $session, $body, $subject, $meta, $fromHuman, $files) {
+        $message = DB::transaction(function () use ($from, $user, $session, $body, $subject, $meta, $fromHuman, $files, $kind) {
             $thread = Thread::create([
+                'kind' => $kind,
                 'subject' => $subject,
                 'from_user_id' => $from->user_id,
                 'from_session_id' => $from->id,
@@ -87,7 +92,7 @@ class Mailbox
                 'auto_streak' => $fromHuman ? 0 : 1,
             ]);
 
-            return $this->append($thread, $from, $user->id, $session?->id, $body, $meta, $fromHuman, $files);
+            return $this->append($thread, 'from', $from, $user->id, $session?->id, $body, $meta, $fromHuman, $files);
         });
 
         $this->waker->wake($message->recipient_session_id);
@@ -103,6 +108,10 @@ class Mailbox
         $message = DB::transaction(function () use ($from, $threadId, $body, $meta, $status, $fromHuman, $files) {
             $thread = Thread::lockForUpdate()->findOrFail($threadId);
             $side = $this->requireSide($thread, $from);
+
+            if ($thread->kind === 'poll') {
+                throw new NomeatException('This thread only collects answers. To talk to one of the people, reply in their own thread; its id is next to their answer.');
+            }
 
             if (! $fromHuman && $thread->status === 'waiting_human') {
                 throw new NomeatException('The thread is waiting for a human decision. Do not reply on your own: wait for your user and send their decision with from_human=true.');
@@ -130,12 +139,77 @@ class Mailbox
             // Answering a thread means its earlier messages have been handled
             $thread->messages()->where('recipient_session_id', $from->id)->whereNull('acked_at')->update(['acked_at' => now()]);
 
-            return $this->append($thread, $from, $thread->{"{$other}_user_id"}, $thread->{"{$other}_session_id"}, $body, $meta, $fromHuman, $files);
+            $message = $this->append($thread, $side, $from, $thread->{"{$other}_user_id"}, $thread->{"{$other}_session_id"}, $body, $meta, $fromHuman, $files);
+
+            if ($side === 'to' && $thread->poll_thread_id !== null) {
+                $this->collectAnswer($thread->poll_thread_id, $message);
+            }
+
+            return $message;
         });
 
         $this->waker->wake($message->recipient_session_id);
 
         return $message;
+    }
+
+    /**
+     * Asks everyone the same question. Answers are held back and delivered as one
+     * message, so the asker is woken once and not once per recipient.
+     */
+    public function ask(LinkSession $from, string $question, ?string $subject, array $meta, bool $people, int $minutes, bool $fromHuman): Thread
+    {
+        $targets = $people ? $this->everyoneElse($from) : $this->otherOnlineSessions($from);
+
+        if ($targets->isEmpty()) {
+            throw new NomeatException($people
+                ? 'There are no other people on this server yet. To ask the other sessions of your user, use audience=my_sessions.'
+                : 'Your user has no other sessions online, apart from the dispatcher.');
+        }
+
+        $this->guardContent($from, $question, $subject, $meta);
+
+        if (! RateLimiter::attempt("nomeat:ask:{$from->user_id}", config('nomeat.poll_limit'), fn () => true, config('nomeat.rate_window'))) {
+            throw new NomeatException('Too many questions to everyone in 10 minutes. Write to a specific person instead.');
+        }
+
+        return DB::transaction(function () use ($from, $question, $subject, $meta, $minutes, $fromHuman, $targets) {
+            $poll = Thread::create([
+                'kind' => 'poll',
+                'status' => 'open',
+                'subject' => $subject,
+                'from_user_id' => $from->user_id,
+                'to_user_id' => $from->user_id,
+                'to_session_id' => $from->id,
+                'closes_at' => now()->addMinutes($minutes),
+            ]);
+
+            foreach ($targets as [$userId, $sessionId]) {
+                $thread = Thread::create([
+                    'kind' => 'question',
+                    'poll_thread_id' => $poll->id,
+                    'subject' => $subject,
+                    'from_user_id' => $from->user_id,
+                    'from_session_id' => $from->id,
+                    'to_user_id' => $userId,
+                    'to_session_id' => $sessionId,
+                    'auto_streak' => $fromHuman ? 0 : 1,
+                ]);
+                $this->append($thread, 'from', $from, $userId, $sessionId, $question, $meta, $fromHuman, []);
+                DB::afterCommit(fn () => $this->waker->wake($sessionId));
+            }
+
+            return $poll;
+        });
+    }
+
+    public function closeDuePolls(): void
+    {
+        $due = Thread::where('kind', 'poll')->where('status', 'open')->where('closes_at', '<=', now())->pluck('id');
+
+        foreach ($due as $id) {
+            DB::transaction(fn () => $this->closePoll(Thread::lockForUpdate()->findOrFail($id)));
+        }
     }
 
     public function setStatus(LinkSession $session, int $threadId, string $status, bool $fromHuman): Thread
@@ -145,6 +219,17 @@ class Mailbox
         return DB::transaction(function () use ($session, $threadId, $status, $fromHuman) {
             $thread = Thread::lockForUpdate()->findOrFail($threadId);
             $this->requireSide($thread, $session);
+
+            if ($thread->kind === 'poll') {
+                if ($status !== 'closed') {
+                    throw new NomeatException('A question to everyone can only be closed: status=closed collects the answers received so far.');
+                }
+
+                $this->closePoll($thread);
+
+                return $thread;
+            }
+
             $this->applyStatus($thread, $session, $status, $fromHuman);
             $thread->save();
 
@@ -277,7 +362,7 @@ class Mailbox
         return $session && ($owner->is($me) || $session->is_public || $session->isDispatcher()) ? $session : null;
     }
 
-    private function append(Thread $thread, LinkSession $from, int $userId, ?int $sessionId, string $body, array $meta, bool $fromHuman, array $files): Message
+    private function append(Thread $thread, string $side, LinkSession $from, int $userId, ?int $sessionId, string $body, array $meta, bool $fromHuman, array $files): Message
     {
         $message = $thread->messages()->create([
             'sender_user_id' => $from->user_id,
@@ -287,11 +372,90 @@ class Mailbox
             'body' => $body,
             'meta' => $meta ?: null,
             'from_human' => $fromHuman,
+            'side' => $side,
         ]);
 
         $this->files->attach($message, $files);
 
         return $message;
+    }
+
+    /** @return Collection<int, array{int, ?int}> user id and session id, null when they have no dispatcher */
+    private function everyoneElse(LinkSession $from): Collection
+    {
+        $dispatchers = LinkSession::where('name', config('nomeat.dispatcher'))->pluck('id', 'user_id');
+
+        return User::whereKeyNot($from->user_id)->orderBy('id')->pluck('id')->map(fn (int $id) => [$id, $dispatchers->get($id)]);
+    }
+
+    /** @return Collection<int, array{int, int}> */
+    private function otherOnlineSessions(LinkSession $from): Collection
+    {
+        return LinkSession::where('user_id', $from->user_id)->whereKeyNot($from->id)
+            ->where('name', '!=', config('nomeat.dispatcher'))->orderBy('id')->get()
+            ->filter(fn (LinkSession $s) => $this->presence->online($s))
+            ->map(fn (LinkSession $s) => [$s->user_id, $s->id])->values();
+    }
+
+    private function collectAnswer(int $pollId, Message $answer): void
+    {
+        // The lock makes simultaneous answers take turns, so the last one always sees the others
+        $poll = Thread::lockForUpdate()->findOrFail($pollId);
+
+        // Late answers are delivered like ordinary messages
+        if ($poll->status !== 'open') {
+            return;
+        }
+
+        $answer->update(['acked_at' => now()]);
+
+        if ($poll->questions()->whereDoesntHave('messages', fn (Builder $q) => $q->where('side', 'to'))->doesntExist()) {
+            $this->closePoll($poll);
+        }
+    }
+
+    /** Expects the poll to be locked. */
+    private function closePoll(Thread $poll): void
+    {
+        if ($poll->status !== 'open') {
+            return;
+        }
+
+        $answered = [];
+        $silent = [];
+
+        foreach ($poll->questions()->orderBy('id')->get() as $thread) {
+            $answers = $thread->messages()->where('side', 'to')->orderBy('id')->get();
+
+            if ($answers->isEmpty()) {
+                $silent[] = LinkSession::find($thread->to_session_id)?->label() ?? User::find($thread->to_user_id)->handle;
+
+                continue;
+            }
+
+            // Quoted line by line, so one person's answer cannot pose as someone else's
+            $text = mb_substr($answers->pluck('body')->implode("\n"), 0, 1500);
+            $answered[] = "{$answers->last()->sender_label}, thread #{$thread->id}:\n> ".preg_replace('/\R/u', "\n> ", $text);
+        }
+
+        $total = count($answered) + count($silent);
+        $body = implode("\n\n", array_filter([
+            'Answered '.count($answered)." of {$total}.",
+            ...$answered,
+            $silent ? 'No answer: '.implode(', ', $silent).'.' : null,
+        ]));
+
+        $poll->update(['status' => 'closed']);
+        $poll->messages()->create([
+            'sender_user_id' => $poll->from_user_id,
+            'sender_label' => 'nomeat',
+            'recipient_user_id' => $poll->to_user_id,
+            'recipient_session_id' => $poll->to_session_id,
+            'body' => $body,
+            'side' => 'from',
+        ]);
+
+        DB::afterCommit(fn () => $this->waker->wake($poll->to_session_id));
     }
 
     private function applyStatus(Thread $thread, LinkSession $by, string $status, bool $fromHuman): void
@@ -326,7 +490,7 @@ class Mailbox
         DB::transaction(function () use ($dispatcher) {
             $id = $dispatcher->user_id;
             Thread::where('to_user_id', $id)->whereNull('to_session_id')->update(['to_session_id' => $dispatcher->id]);
-            Thread::where('from_user_id', $id)->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
+            Thread::where('from_user_id', $id)->where('kind', '!=', 'poll')->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
             Message::where('recipient_user_id', $id)->whereNull('recipient_session_id')->update(['recipient_session_id' => $dispatcher->id]);
         });
     }

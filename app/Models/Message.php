@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['thread_id', 'sender_user_id', 'sender_label', 'recipient_user_id', 'recipient_session_id', 'body', 'meta', 'from_human', 'delivered_at', 'acked_at'])]
+#[Fillable(['thread_id', 'sender_user_id', 'sender_label', 'recipient_user_id', 'recipient_session_id', 'body', 'meta', 'from_human', 'side', 'delivered_at', 'acked_at'])]
 class Message extends Model
 {
     protected function casts(): array

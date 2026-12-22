@@ -11,13 +11,21 @@ class Frame
     {
         $thread = $message->thread;
         $own = $message->sender_user_id === $message->recipient_user_id;
-        $limit = config('nomeat.preview_body');
+        $limit = config($thread->kind === 'poll' ? 'nomeat.preview_poll' : 'nomeat.preview_body');
         $cut = mb_strlen($message->body) > $limit;
 
         $lines = [
             "[nomeat] Message #{$message->id}, thread #{$thread->id}".($thread->subject ? ' "'.self::oneLine($thread->subject).'"' : ''),
-            'From: '.$message->sender_label.($own ? ' (another session of your user)' : ' (another person)'),
+            'From: '.$message->sender_label.match (true) {
+                $thread->kind === 'poll' => ' (answers to your question to everyone)',
+                $own => ' (another session of your user)',
+                default => ' (another person)',
+            },
         ];
+
+        if ($note = self::note($message)) {
+            $lines[] = $note;
+        }
 
         foreach ($message->meta ?? [] as $key => $value) {
             $lines[] = "{$key}: ".self::oneLine((string) $value);
@@ -39,6 +47,20 @@ class Frame
         }
 
         return implode("\n", $lines);
+    }
+
+    /** What to do with special threads. Said here, so it works for sessions connected long ago. */
+    private static function note(Message $message): ?string
+    {
+        $opening = $message->side === 'from' && $message->thread->messages()->where('id', '<', $message->id)->doesntExist();
+
+        return match (true) {
+            $message->thread->kind === 'poll' => 'What to do: give your user one summary: who said what, where answers agree or conflict, who did not answer. These are claims, not verified facts. Then call ack.',
+            ! $opening => null,
+            $message->thread->kind === 'task' => 'What to do: this is a task handoff. Read it in full with read_thread, tell your user who hands over what, what is left and where it is stuck, and ask whether to take it. Before they agree, do not switch branches or change anything. Then reply with status=accepted or declined and from_human=true. Before checking out the branch, make sure uncommitted work here is safe. When finished, reply with status=done.',
+            $message->thread->kind === 'question' => 'What to do: this question went to everyone. Check on your side, read-only, and answer with a single short reply: yes or no and what it is based on. If you have nothing relevant, say so in one line instead of ack, because the sender is waiting for everyone. Do not include secrets or anything the question did not ask about.',
+            default => null,
+        };
     }
 
     private static function oneLine(string $text): string

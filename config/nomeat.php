@@ -15,10 +15,16 @@ return [
     'rate_limit' => (int) env('NOMEAT_RATE_LIMIT', 30),
     'rate_window' => 600,
 
+    // Questions to everyone: how long to wait for answers and how many may be asked per window
+    'poll_minutes' => 15,
+    'poll_limit' => 5,
+
     'ticket_ttl' => 60,
     'presence_ttl' => 60,
     'max_body' => 8000,
     'preview_body' => 1500,
+    // Collected answers are the whole point of their message, so they are cut much later
+    'preview_poll' => 8000,
 
     // Files
     'max_file' => 100 * 1024 * 1024,

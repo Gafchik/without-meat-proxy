@@ -124,6 +124,35 @@ try {
   assert.equal(next.frames.length, 0)
   step('обработанное повторно не приходит')
 
+  // Postgres-only: other word forms, part of an identifier, file names, no access for strangers
+  const search = async (call, query) => (await call('search_threads', { query })).threads
+  for (const q of ['двойные списания', 'orderservice', 'big.bin']) {
+    assert.equal((await search(b, q))[0]?.thread_id, sent.thread_id, `поиск: ${q}`)
+  }
+  assert.deepEqual(await search(b, `нетакогослова${run}`), [])
+  step('поиск находит тред по другой форме слова, части имени и файлу')
+
+  const task = await a('hand_off_task', { session: 'ревью', to: `${B}`, title: 'оплата', goal: 'не списывать дважды', done: 'тест', remaining: 'починить', branch: 'fix/pay' })
+  await until(() => /task handoff/.test(duty.frames.at(-1)), 'передача задачи')
+  await b('reply', { session: 'дежурный', thread_id: task.thread_id, text: 'беру', status: 'accepted', from_human: true })
+  await until(() => /беру/.test(review.frames.at(-1)), 'задачу взяли')
+  step('задача передана и принята')
+
+  // Only own sessions: asking all people would write to the real users of this server
+  const web = await join(b, 'web')
+  const asked = await b('ask_everyone', { session: 'web', question: 'падает?', audience: 'my_sessions' })
+  assert.equal(asked.asked, 1)
+  await until(() => /went to everyone/.test(next.frames.at(-1) ?? ''), 'вопрос всем')
+  await b('reply', { session: 'api', thread_id: +next.frames.at(-1).match(/thread #(\d+)/)[1], text: 'у меня нет' })
+  await until(() => web.frames.length === 1, 'сводка ответов')
+  assert.match(web.frames[0], /Answered 1 of 1\.[^]*> у меня нет/)
+  const late = await b('ask_everyone', { session: 'web', question: 'а теперь?', audience: 'my_sessions' })
+  artisan('tinker', `--execute=App\\Models\\Thread::whereKey(${late.thread_id})->update(['closes_at' => now()->subSecond()]);`)
+  await until(() => web.frames.length === 2, 'сводка по времени', 30000)
+  assert.match(web.frames[1], /No answer: .*\/api/)
+  web.ws.close()
+  step('вопрос всем: одна сводка, по времени закрывается сам')
+
   const before = duty.frames.length
   const burst = await join(a, 'пачка')
   for (let i = 1; i <= 30; i++) assert.ok(!(await a('send_message', { session: 'пачка', to: B, text: `№${i}` })).error)
