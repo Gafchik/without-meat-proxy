@@ -25,12 +25,12 @@ class Mailbox
         private Groups $groups,
     ) {}
 
-    /** @return array{session: LinkSession, key: string, url: string, pending: int} */
+    /** @return array{session: LinkSession, key: string, resumed: bool, url: string, pending: int} */
     public function connect(User $user, string $name, ?string $about, ?string $key, bool $takeover): array
     {
         $name = $this->normalizeName($name);
 
-        [$session, $key] = DB::transaction(function () use ($user, $name, $about, $key, $takeover) {
+        [$session, $key, $resumed] = DB::transaction(function () use ($user, $name, $about, $key, $takeover) {
             $session = LinkSession::where('user_id', $user->id)->where('name', $name)->lockForUpdate()->first();
             $sameChat = $session && $key !== null && hash_equals($session->key_hash, hash('sha256', $key));
 
@@ -47,7 +47,7 @@ class Mailbox
             $session->about = $about ?? $session->about;
             $session->save();
 
-            return [$session, $key];
+            return [$session, $key, $sameChat];
         });
 
         if ($session->isDispatcher()) {
@@ -57,6 +57,7 @@ class Mailbox
         return [
             'session' => $session,
             'key' => $key,
+            'resumed' => $resumed,
             'url' => rtrim(config('nomeat.ws_url'), '/').'/listen/'.$this->tickets->issue($session->id),
             'pending' => $this->pendingFor($session)->count(),
         ];
@@ -110,6 +111,10 @@ class Mailbox
         $message = DB::transaction(function () use ($from, $threadId, $body, $meta, $status, $fromHuman, $files) {
             $thread = Thread::lockForUpdate()->findOrFail($threadId);
             $side = $this->requireSide($thread, $from);
+
+            if ($thread->kind === 'answer') {
+                throw new NomeatException('This is an answer from your own user. Nothing to reply here: continue in this chat and call ack.');
+            }
 
             if ($thread->kind === 'poll') {
                 throw new NomeatException('This thread only collects answers. To talk to one of the people, reply in their own thread; its id is next to their answer.');
@@ -528,7 +533,7 @@ class Mailbox
         DB::transaction(function () use ($dispatcher) {
             $id = $dispatcher->user_id;
             Thread::where('to_user_id', $id)->whereNull('to_session_id')->update(['to_session_id' => $dispatcher->id]);
-            Thread::where('from_user_id', $id)->where('kind', '!=', 'poll')->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
+            Thread::where('from_user_id', $id)->whereNotIn('kind', ['poll', 'answer'])->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
             Message::where('recipient_user_id', $id)->whereNull('recipient_session_id')->update(['recipient_session_id' => $dispatcher->id]);
         });
     }

@@ -3,11 +3,16 @@
 namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
+use App\Models\Claim;
 use App\Models\Group;
 use App\Models\LinkSession;
+use App\Models\Note;
 use App\Models\User;
 use App\Nomeat\Groups;
+use App\Nomeat\NomeatException;
+use App\Nomeat\Notes;
 use App\Nomeat\Presence;
+use App\Nomeat\Work;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -37,6 +42,20 @@ class GroupController extends Controller
 
         return Inertia::render('Group', [
             'group' => fn () => $this->summary($group, $request->user()),
+            'work' => fn () => app(Work::class)->activeIn($group)->get()->map(fn (Claim $claim) => [
+                'id' => $claim->id,
+                'who' => $claim->session->label(),
+                'about' => $claim->about,
+                'repo' => $claim->repo,
+                'branch' => $claim->branch,
+                'paths' => $claim->paths,
+            ]),
+            'notes' => fn () => app(Notes::class)->of($group)->map(fn (Note $note) => [
+                'id' => $note->id,
+                'text' => $note->text,
+                'by' => $note->author?->name,
+                'can_remove' => in_array($request->user()->id, [$note->user_id, $group->owner_id], true),
+            ]),
             'members' => function () use ($group) {
                 $sessions = $this->groups->sessionsIn($group)->groupBy('user_id');
 
@@ -106,6 +125,31 @@ class GroupController extends Controller
         $this->managed($request, $id)->delete();
 
         return redirect('/groups');
+    }
+
+    public function addNote(Request $request, int $id, Notes $notes): RedirectResponse
+    {
+        $group = $this->visible($request, $id);
+        $data = $request->validate(['text' => ['required', 'string', 'max:300']], ['text.*' => 'Напиши заметку, до 300 символов.']);
+
+        try {
+            $notes->add($group, $request->user(), $data['text']);
+        } catch (NomeatException) {
+            return back()->withErrors(['text' => 'Не сохранилось: похоже, в заметке есть пароль или ключ, либо в группе уже '.config('nomeat.max_notes').' заметок.']);
+        }
+
+        return back();
+    }
+
+    public function removeNote(Request $request, int $noteId, Notes $notes): RedirectResponse
+    {
+        try {
+            $notes->remove($request->user(), $noteId);
+        } catch (NomeatException) {
+            abort(404);
+        }
+
+        return back();
     }
 
     /** @return array<string, mixed> */

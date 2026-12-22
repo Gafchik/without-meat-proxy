@@ -3,6 +3,7 @@
 use App\Http\Controllers\Panel\AuthController;
 use App\Http\Controllers\Panel\GroupController;
 use App\Http\Controllers\Panel\PersonController;
+use App\Http\Controllers\Panel\QuestionController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/groups');
@@ -27,6 +28,14 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::put('/groups/{id}/visibility', [GroupController::class, 'visibility'])->whereNumber('id');
     Route::delete('/groups/{id}', [GroupController::class, 'destroy'])->whereNumber('id');
     Route::delete('/groups/{id}/members/{userId}', [GroupController::class, 'removeMember'])->whereNumber(['id', 'userId']);
+
+    Route::post('/groups/{id}/notes', [GroupController::class, 'addNote'])->whereNumber('id');
+    Route::delete('/notes/{noteId}', [GroupController::class, 'removeNote'])->whereNumber('noteId');
+
+    Route::get('/questions', [QuestionController::class, 'index']);
+    Route::post('/questions/{id}/answer', [QuestionController::class, 'answer'])->whereNumber('id');
+    Route::post('/telegram', [QuestionController::class, 'connectTelegram']);
+    Route::delete('/telegram', [QuestionController::class, 'disconnectTelegram']);
 
     Route::get('/people', [PersonController::class, 'index']);
     Route::post('/people', [PersonController::class, 'store']);

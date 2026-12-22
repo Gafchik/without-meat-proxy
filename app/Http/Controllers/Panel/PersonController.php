@@ -107,7 +107,7 @@ class PersonController extends Controller
 
         DB::transaction(function () use ($user, $groups) {
             $user->tokens()->delete();
-            $user->update(['is_admin' => false, 'password' => null]);
+            $user->update(['is_admin' => false, 'password' => null, 'telegram_id' => null]);
             $user->groups()->get()->reject(fn (Group $group) => $group->owner_id === $user->id)->each(fn (Group $group) => $groups->remove($group, $user));
         });
 

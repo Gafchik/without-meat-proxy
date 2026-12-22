@@ -3,10 +3,14 @@ import { Head, Link, router, useForm, usePoll } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
 import AccessFields from '../Components/AccessFields.vue'
 import CopyBox from '../Components/CopyBox.vue'
+import Field from '../Components/Field.vue'
 import Modal from '../Components/Modal.vue'
 
-const props = defineProps({ group: Object, members: Array })
-usePoll(5000, { only: ['members'] })
+const props = defineProps({ group: Object, members: Array, work: Array, notes: Array })
+usePoll(5000, { only: ['members', 'work', 'notes'] })
+
+const note = useForm({ text: '' })
+const addNote = () => note.post(`/groups/${props.group.id}/notes`, { preserveScroll: true, onSuccess: () => note.reset() })
 
 const url = computed(() => `/groups/${props.group.id}`)
 const editing = ref(false)
@@ -66,6 +70,32 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
       </ul>
       <p v-else class="muted mt-2">Сессий в этой группе нет</p>
     </div>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="mb-2 font-medium">Сейчас в работе</h2>
+    <ul v-if="work.length" class="card divide-y divide-zinc-200 dark:divide-zinc-800">
+      <li v-for="item in work" :key="item.id" class="p-5 text-sm">
+        <p><span class="font-medium">{{ item.who }}</span> {{ item.about }}</p>
+        <p class="muted mt-1 break-all">{{ item.repo }}{{ item.branch ? `, ветка ${item.branch}` : '' }}: {{ item.paths.join(', ') }}</p>
+      </li>
+    </ul>
+    <p v-else class="muted">Никто не объявил, что правит код. Клоды делают это сами перед началом работы и предупреждают, если файлы пересеклись.</p>
+  </section>
+
+  <section class="mt-8">
+    <h2 class="mb-2 font-medium">Память группы</h2>
+    <p class="muted mb-3">Договорённости, которые Клод каждого участника получает при подключении.</p>
+    <ul v-if="notes.length" class="card mb-3 divide-y divide-zinc-200 dark:divide-zinc-800">
+      <li v-for="item in notes" :key="item.id" class="flex items-start gap-3 p-4 text-sm">
+        <span class="min-w-0 flex-1 break-words">{{ item.text }} <span v-if="item.by" class="muted">({{ item.by }})</span></span>
+        <button v-if="item.can_remove" type="button" class="btn btn-danger -my-1.5" :aria-label="`Забыть: ${item.text}`" @click="router.delete(`/notes/${item.id}`, { preserveScroll: true })">Забыть</button>
+      </li>
+    </ul>
+    <form class="space-y-3" @submit.prevent="addNote">
+      <Field v-model="note.text" label="Новая заметка" maxlength="300" autocomplete="off" required placeholder="Деньги храним в копейках" :error="note.errors.text" />
+      <button class="btn btn-plain" :disabled="note.processing">Запомнить</button>
+    </form>
   </section>
 
   <section class="mt-8">

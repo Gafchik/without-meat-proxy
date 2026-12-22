@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['handle', 'name', 'password', 'is_admin', 'invited_by'])]
+#[Fillable(['handle', 'name', 'password', 'is_admin', 'invited_by', 'telegram_id'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {

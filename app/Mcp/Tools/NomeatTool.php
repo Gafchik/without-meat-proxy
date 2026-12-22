@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Models\LinkSession;
 use App\Models\Message;
+use App\Models\Note;
 use App\Models\User;
 use App\Nomeat\Files;
 use App\Nomeat\Mailbox;
@@ -71,6 +72,12 @@ abstract class NomeatTool extends Tool
             'commit' => ['nullable', 'string', 'max:64'],
             'file' => ['nullable', 'string', 'max:300'],
         ]), fn ($value) => $value !== null && $value !== '');
+    }
+
+    /** @return array<string, mixed> */
+    protected function presentNote(Note $note): array
+    {
+        return ['id' => $note->id, 'group' => $note->group->name, 'by' => $note->author?->handle, 'text' => $note->text];
     }
 
     /** @return array<string, mixed> */

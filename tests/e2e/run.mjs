@@ -165,6 +165,28 @@ try {
   web.ws.close()
   step('вопрос всем: одна сводка, по времени закрывается сам')
 
+  const work = { repo: 'acme/shop', about: 'оплата' }
+  // Announcing in a group is allowed only from inside it
+  assert.ok((await a('claim_work', { session: 'ревью', group: G, paths: ['app/Orders'], ...work })).error)
+  assert.ok(!(await a('join_group', { session: 'ревью', group: G })).error)
+  assert.deepEqual((await a('claim_work', { session: 'ревью', group: G, paths: ['app/Orders'], ...work })).conflicts, [])
+  assert.equal((await b('claim_work', { session: 'api', paths: ['app/Orders/A.php:10'], ...work })).conflicts[0].who, `${A}/ревью`)
+  await a('release_work', { session: 'ревью' })
+  assert.deepEqual((await b('claim_work', { session: 'api', paths: ['app/Orders/A.php'], ...work })).conflicts, [])
+  step('пересечение по файлам видно до начала работы')
+
+  await a('remember', { group: G, text: 'деньги в копейках' })
+  const fresh = await join(b, 'новичок')
+  assert.ok(!fresh.info.group_notes)
+  assert.match(JSON.stringify(await b('join_group', { session: 'новичок', group: G })), /деньги в копейках/)
+  fresh.ws.close()
+  step('память группы приходит вместе с группой')
+
+  const asking = await b('ask_human', { session: 'api', question: 'Мержить?', options: ['Мержи', 'Нет'] })
+  artisan('tinker', `--execute=app(App\\Nomeat\\Questions::class)->answer(App\\Models\\Question::find(${asking.question_id}), 'Мержи', 'web panel');`)
+  await until(() => /your own user, signed in/.test(next.frames.at(-1)) && /Answer: Мержи/.test(next.frames.at(-1)), 'ответ хозяина')
+  step('решение хозяина вернулось в спросивший чат')
+
   const before = duty.frames.length
   const burst = await join(a, 'пачка')
   for (let i = 1; i <= 30; i++) assert.ok(!(await a('send_message', { session: 'пачка', to: B, text: `№${i}` })).error)

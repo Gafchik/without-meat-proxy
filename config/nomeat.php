@@ -25,6 +25,16 @@ return [
     // Links that let a person set their password for the web panel
     'setup_hours' => 24,
 
+    // How long an announcement "I am changing these files" lasts without a renewal
+    'claim_hours' => 8,
+
+    // Notes in the shared memory of one group
+    'max_notes' => 30,
+
+    // Questions to the user per window, and the optional bot that delivers them
+    'question_limit' => 20,
+    'telegram_token' => env('NOMEAT_TELEGRAM_TOKEN'),
+
     'ticket_ttl' => 60,
     'presence_ttl' => 60,
     'max_body' => 8000,

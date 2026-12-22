@@ -1,10 +1,12 @@
 <script setup>
-import { Link, router, usePage } from '@inertiajs/vue3'
+import { Link, router, usePage, usePoll } from '@inertiajs/vue3'
 import { onUnmounted, ref } from 'vue'
 import CopyBox from './CopyBox.vue'
 import Modal from './Modal.vue'
 
 const page = usePage()
+// Pages poll their own data too; this keeps the counter right everywhere
+usePoll(15000, { only: ['waiting'] })
 const secret = ref(null)
 const showSecret = ref(false)
 
@@ -22,10 +24,10 @@ onUnmounted(router.on('flash', ({ detail }) => {
       <Link href="/groups" class="font-semibold">🥦 nomeat</Link>
       <nav class="flex gap-1 text-sm">
         <Link
-          v-for="[href, label] in [['/groups', 'Группы'], ['/people', 'Люди']]" :key="href" :href="href"
+          v-for="[href, label] in [['/questions', 'Ждут тебя'], ['/groups', 'Группы'], ['/people', 'Люди']]" :key="href" :href="href"
           class="rounded-lg px-3 py-1.5" :class="page.url.startsWith(href) ? 'bg-zinc-200 dark:bg-zinc-800' : 'hover:bg-zinc-100 dark:hover:bg-zinc-900'"
           :aria-current="page.url.startsWith(href) ? 'page' : undefined"
-        >{{ label }}</Link>
+        >{{ label }}<span v-if="href === '/questions' && page.props.waiting" class="ml-1.5 rounded-full bg-green-700 px-1.5 text-xs text-white">{{ page.props.waiting }}</span></Link>
       </nav>
       <div class="ml-auto flex items-center gap-3 text-sm">
         <span>{{ page.props.me?.name }}</span>

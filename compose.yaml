@@ -36,6 +36,15 @@ services:
     depends_on:
       app: { condition: service_healthy }
 
+  # Runs only with COMPOSE_PROFILES=telegram in .env. Telegram allows one listener per bot
+  telegram:
+    <<: *app
+    profiles: [telegram]
+    command: php artisan nomeat:telegram
+    healthcheck: { disable: true }
+    depends_on:
+      app: { condition: service_healthy }
+
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped

@@ -2,6 +2,7 @@
 
 namespace App\Nomeat;
 
+use App\Models\Claim;
 use App\Models\Group;
 use App\Models\LinkSession;
 use App\Models\User;
@@ -70,6 +71,7 @@ class Groups
             throw new NomeatException('The dispatcher is in every group of your user. To leave the group for good, ask your user and repeat with everywhere=true.');
         } else {
             $group->sessions()->detach($session->id);
+            Claim::where('group_id', $group->id)->where('link_session_id', $session->id)->delete();
         }
 
         return $group;
@@ -80,6 +82,7 @@ class Groups
         DB::transaction(function () use ($group, $user) {
             $group->sessions()->detach($user->linkSessions()->pluck('id'));
             $group->members()->detach($user->id);
+            Claim::where('group_id', $group->id)->where('user_id', $user->id)->delete();
         });
     }
 

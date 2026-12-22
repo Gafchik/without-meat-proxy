@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 /** A named Claude session, e.g. "женя/дежурный". */
-#[Fillable(['user_id', 'name', 'about', 'key_hash', 'last_seen_at'])]
+#[Fillable(['user_id', 'name', 'about', 'key_hash', 'last_seen_at', 'last_note_id'])]
 #[Hidden(['key_hash'])]
 class LinkSession extends Model
 {
