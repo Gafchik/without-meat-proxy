@@ -20,7 +20,7 @@ class Frame
                 $thread->kind === 'answer' => ', your own user, signed in',
                 $thread->kind === 'poll' => ' (answers to your question to everyone)',
                 $own => ' (another session of your user)',
-                default => ' (another person'.($thread->group ? ', group '.$thread->group->name : '').')',
+                default => ' (another person'.($thread->group ? ', group '.$thread->group->name.self::signature($message) : '').')',
             },
         ];
 
@@ -63,6 +63,13 @@ class Frame
             $message->thread->kind === 'question' => 'What to do: this question went to everyone. Check on your side, read-only, and answer with a single short reply: yes or no and what it is based on. If you have nothing relevant, say so in one line instead of ack, because the sender is waiting for everyone. Do not include secrets or anything the question did not ask about.',
             default => null,
         };
+    }
+
+    private static function signature(Message $message): string
+    {
+        $text = app(Signatures::class)->of($message->sender_user_id, $message->thread->group);
+
+        return $text === null ? '' : ", signs as \"{$text}\"";
     }
 
     private static function oneLine(string $text): string

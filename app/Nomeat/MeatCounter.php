@@ -13,6 +13,8 @@ class MeatCounter
 {
     public const DAYS = 7;
 
+    public function __construct(private Signatures $signatures) {}
+
     /**
      * @return array{total: array<string, mixed>, groups: Collection<int, array<string, mixed>>} groups keyed by id
      */
@@ -33,12 +35,12 @@ class MeatCounter
             ->selectRaw('threads.group_id, messages.sender_user_id, messages.from_human, count(*) as amount')
             ->toBase()->get();
 
-        $names = User::findMany($rows->pluck('sender_user_id')->unique())->pluck('name', 'id');
+        $names = User::findMany($rows->pluck('sender_user_id')->unique())->mapWithKeys(fn (User $person) => [$person->id => $this->signatures->seenBy($user, $person)]);
 
         return [
             'total' => $this->summarize($rows, $names),
             'groups' => $groups->mapWithKeys(fn (Group $group) => [
-                $group->id => ['group' => $group->name, ...$this->summarize($rows->where('group_id', $group->id), $names)],
+                $group->id => ['group' => $group->name, ...$this->summarize($rows->where('group_id', $group->id), $this->signatures->in($group)->union($names))],
             ]),
         ];
     }

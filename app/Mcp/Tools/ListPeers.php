@@ -7,13 +7,14 @@ use App\Models\LinkSession;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\Presence;
+use App\Nomeat\Signatures;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('list_peers')]
-#[Description('Shows who can be written to: all sessions of your user with their groups, and for each group of your user its people and the sessions they let into it. Also who is online and what they are working on.')]
+#[Description('Shows who can be written to: all sessions of your user with their groups, and for each group of your user its people and the sessions they let into it. Also who is online and what they are working on. A name may tell the role of a person in that group; write to the handle.')]
 class ListPeers extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -27,12 +28,14 @@ class ListPeers extends NomeatTool
             ]),
             'groups' => $user->groups()->orderBy('name')->get()->map(function (Group $group) use ($groups, $user) {
                 $sessions = $groups->sessionsIn($group)->groupBy('user_id');
+                $names = app(Signatures::class)->in($group);
 
                 return [
                     'group' => $group->name,
+                    'your_user_is_called' => $names[$user->id],
                     'people' => $group->members()->whereKeyNot($user->id)->orderBy('handle')->get()->map(fn (User $person) => [
                         'handle' => $person->handle,
-                        'name' => $person->name,
+                        'name' => $names[$person->id],
                         'sessions' => $sessions->get($person->id, collect())->map($this->describe(...))->values(),
                     ]),
                 ];

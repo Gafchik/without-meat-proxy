@@ -13,6 +13,7 @@ use App\Nomeat\MeatCounter;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Notes;
 use App\Nomeat\Presence;
+use App\Nomeat\Signatures;
 use App\Nomeat\Work;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,7 +43,7 @@ class GroupController extends Controller
         ]);
     }
 
-    public function show(Request $request, int $id, MeatCounter $counter): Response
+    public function show(Request $request, int $id, MeatCounter $counter, Signatures $signatures): Response
     {
         $group = $this->visible($request, $id);
 
@@ -58,19 +59,25 @@ class GroupController extends Controller
                 'branch' => $claim->branch,
                 'paths' => $claim->paths,
             ]),
-            'notes' => fn () => app(Notes::class)->of($group)->map(fn (Note $note) => [
-                'id' => $note->id,
-                'text' => $note->text,
-                'by' => $note->author?->name,
-                'can_remove' => in_array($request->user()->id, [$note->user_id, $group->owner_id], true),
-            ]),
-            'members' => function () use ($group) {
+            'notes' => function () use ($group, $request, $signatures) {
+                $names = $signatures->in($group);
+
+                return app(Notes::class)->of($group)->map(fn (Note $note) => [
+                    'id' => $note->id,
+                    'text' => $note->text,
+                    'by' => $note->author ? $names[$note->user_id] ?? $note->author->handle : null,
+                    'can_remove' => in_array($request->user()->id, [$note->user_id, $group->owner_id], true),
+                ]);
+            },
+            'members' => function () use ($group, $request) {
                 $sessions = $this->groups->sessionsIn($group)->groupBy('user_id');
 
                 return $group->members()->orderBy('handle')->get()->map(fn (User $user) => [
                     'id' => $user->id,
                     'handle' => $user->handle,
-                    'name' => $user->name,
+                    'name' => $user->pivot->signature ?? $user->name,
+                    'signature' => $user->is($request->user()) ? $user->pivot->signature : null,
+                    'is_me' => $user->is($request->user()),
                     'is_owner' => $user->id === $group->owner_id,
                     'sessions' => $sessions->get($user->id, collect())->map(fn (LinkSession $session) => [
                         'name' => $session->name,
@@ -133,6 +140,20 @@ class GroupController extends Controller
         $this->managed($request, $id)->delete();
 
         return redirect('/groups');
+    }
+
+    public function sign(Request $request, int $id, Signatures $signatures): RedirectResponse
+    {
+        $group = $this->visible($request, $id);
+        $text = trim((string) $request->validate(['signature' => ['nullable', 'string']])['signature']) ?: null;
+
+        if ($text !== null && $problem = $signatures->problem($request->user(), $group, $text)) {
+            return back()->withErrors(['signature' => PersonController::NAME_PROBLEMS[$problem]]);
+        }
+
+        $signatures->set($request->user(), $group, $text);
+
+        return back();
     }
 
     public function addNote(Request $request, int $id, Notes $notes): RedirectResponse

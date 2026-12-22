@@ -7,6 +7,7 @@ use App\Models\Group;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\PanelAccess;
+use App\Nomeat\Signatures;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,7 +19,12 @@ use Inertia\Response;
 /** Admins see people they invited or share a group with, and manage only those they invited. */
 class PersonController extends Controller
 {
-    public function index(Request $request): Response
+    public const NAME_PROBLEMS = [
+        'format' => 'До 60 символов: буквы, цифры, пробел, запятая, точка, дефис, + и &.',
+        'taken' => 'Так уже называется кто-то другой.',
+    ];
+
+    public function index(Request $request, Signatures $signatures): Response
     {
         $me = $request->user();
         $mine = $me->groups()->pluck('groups.id');
@@ -34,7 +40,7 @@ class PersonController extends Controller
                 ->map(fn (User $user) => [
                     'id' => $user->id,
                     'handle' => $user->handle,
-                    'name' => $user->name,
+                    'name' => $user->is($me) || $user->invited_by === $me->id ? $user->name : $signatures->seenBy($me, $user),
                     'groups' => $user->groups->pluck('name'),
                     'is_me' => $user->is($me),
                     'is_mine' => $user->invited_by === $me->id,
@@ -70,6 +76,19 @@ class PersonController extends Controller
         });
 
         return $this->showCommand($user);
+    }
+
+    public function rename(Request $request, Signatures $signatures): RedirectResponse
+    {
+        $name = trim($request->validate(['name' => ['required', 'string']], ['name.*' => 'Напиши имя.'])['name']);
+
+        if ($problem = $signatures->problem($request->user(), null, $name)) {
+            return back()->withErrors(['name' => self::NAME_PROBLEMS[$problem]]);
+        }
+
+        $signatures->set($request->user(), null, $name);
+
+        return back();
     }
 
     public function command(Request $request, int $id): RedirectResponse

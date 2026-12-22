@@ -13,6 +13,15 @@ usePoll(5000, { only: ['members', 'work', 'notes', 'meat'] })
 const note = useForm({ text: '' })
 const addNote = () => note.post(`/groups/${props.group.id}/notes`, { preserveScroll: true, onSuccess: () => note.reset() })
 
+const signing = ref(false)
+const signature = useForm({ signature: '' })
+function sign(member) {
+  signature.clearErrors()
+  signature.signature = member.signature ?? ''
+  signing.value = true
+}
+const saveSignature = () => signature.put(`/groups/${props.group.id}/signature`, { preserveScroll: true, onSuccess: () => (signing.value = false) })
+
 const url = computed(() => `/groups/${props.group.id}`)
 const editing = ref(false)
 const deleting = ref(false)
@@ -55,10 +64,11 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
 
   <section class="card divide-y divide-zinc-200 dark:divide-zinc-800">
     <div v-for="member in members" :key="member.id" class="p-5">
-      <div class="flex items-center gap-2">
-        <h2 class="font-medium">{{ member.name }}</h2>
-        <span class="muted">{{ member.handle }}</span>
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-3">
+        <h2 class="min-w-0 font-medium break-words">{{ member.name }}</h2>
+        <span class="muted whitespace-nowrap">{{ member.handle }}</span>
         <span v-if="member.is_owner" class="tag">создатель</span>
+        <button v-if="member.is_me" type="button" class="btn btn-plain ml-auto -my-2" @click="sign(member)">Моя подпись</button>
         <button v-if="group.is_mine && !member.is_owner" type="button" class="btn btn-danger ml-auto -my-2" @click="removing = member">Убрать</button>
       </div>
       <ul v-if="member.sessions.length" class="mt-3 space-y-2">
@@ -116,6 +126,16 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
       <button type="button" class="btn btn-danger" @click="deleting = true">Удалить группу</button>
     </div>
   </section>
+
+  <Modal v-model="signing" title="Моя подпись в этой группе">
+    <form class="space-y-4" @submit.prevent="saveSignature">
+      <Field v-model="signature.signature" label="Подпись" maxlength="60" autocomplete="off" autofocus placeholder="Женя, бэкенд" hint="Её видят только в этой группе. Пусто: будет общее имя." :error="signature.errors.signature" />
+      <div class="flex gap-2">
+        <button class="btn btn-main" :disabled="signature.processing">Сохранить</button>
+        <button type="button" class="btn btn-plain" @click="signing = false">Отмена</button>
+      </div>
+    </form>
+  </Modal>
 
   <Modal v-model="editing" title="Новый пароль">
     <form class="space-y-4" @submit.prevent="save">

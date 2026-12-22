@@ -10,6 +10,15 @@ const adding = ref(false)
 const form = useForm({ handle: '', name: '', groups: [] })
 const add = () => form.post('/people', { onSuccess: () => { adding.value = false; form.reset() } })
 
+const renaming = ref(false)
+const me = useForm({ name: '' })
+function rename(person) {
+  me.clearErrors()
+  me.name = person.name
+  renaming.value = true
+}
+const saveName = () => me.put('/me/name', { preserveScroll: true, onSuccess: () => (renaming.value = false) })
+
 const question = ref(null)
 const ask = (title, text, button, run) => (question.value = { title, text, button, run })
 const confirm = () => { const { run } = question.value; question.value = null; run() }
@@ -43,6 +52,7 @@ const disconnect = person => ask('Отключить?', `Ключ, доступ 
       <p class="muted mt-1">{{ person.groups.length ? `Общие группы: ${person.groups.join(', ')}` : 'Общих групп нет' }}</p>
       <div v-if="person.is_me || person.is_mine" class="mt-3 flex flex-wrap gap-2">
         <button type="button" class="btn btn-plain" @click="command(person)">Команда для подключения</button>
+        <button v-if="person.is_me" type="button" class="btn btn-plain" @click="rename(person)">Изменить имя</button>
         <template v-if="person.is_mine">
           <button type="button" class="btn btn-plain" @click="givePanel(person)">{{ person.is_admin ? 'Новая ссылка в панель' : 'Дать доступ в панель' }}</button>
           <button v-if="person.is_admin" type="button" class="btn btn-danger" @click="takePanel(person)">Забрать доступ в панель</button>
@@ -65,6 +75,16 @@ const disconnect = person => ask('Отключить?', `Ключ, доступ 
       <div class="flex gap-2">
         <button class="btn btn-main" :disabled="form.processing">Добавить</button>
         <button type="button" class="btn btn-plain" @click="adding = false">Отмена</button>
+      </div>
+    </form>
+  </Modal>
+
+  <Modal v-model="renaming" title="Общее имя">
+    <form class="space-y-4" @submit.prevent="saveName">
+      <Field v-model="me.name" label="Имя" maxlength="60" autocomplete="off" autofocus required hint="Его видят в группах, где у тебя нет отдельной подписи. Подпись меняется на странице группы." :error="me.errors.name" />
+      <div class="flex gap-2">
+        <button class="btn btn-main" :disabled="me.processing">Сохранить</button>
+        <button type="button" class="btn btn-plain" @click="renaming = false">Отмена</button>
       </div>
     </form>
   </Modal>

@@ -32,6 +32,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::delete('/groups/{id}', [GroupController::class, 'destroy']);
     Route::delete('/groups/{id}/members/{userId}', [GroupController::class, 'removeMember']);
 
+    Route::put('/groups/{id}/signature', [GroupController::class, 'sign']);
     Route::post('/groups/{id}/notes', [GroupController::class, 'addNote']);
     Route::delete('/notes/{noteId}', [GroupController::class, 'removeNote']);
 
@@ -43,6 +44,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
     Route::get('/people', [PersonController::class, 'index']);
     Route::post('/people', [PersonController::class, 'store']);
+    Route::put('/me/name', [PersonController::class, 'rename']);
     Route::post('/people/{id}/command', [PersonController::class, 'command']);
     Route::post('/people/{id}/panel', [PersonController::class, 'grantPanel']);
     Route::delete('/people/{id}/panel', [PersonController::class, 'revokePanel']);

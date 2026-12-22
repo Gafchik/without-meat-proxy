@@ -187,6 +187,12 @@ try {
   await until(() => /your own user, signed in/.test(next.frames.at(-1)) && /Answer: Мержи/.test(next.frames.at(-1)), 'ответ хозяина')
   step('решение хозяина вернулось в спросивший чат')
 
+  await a('set_signature', { group: G, text: 'Аня, бэкенд' })
+  assert.equal((await b('list_peers')).groups.find(g => g.group === G).people[0].name, 'Аня, бэкенд')
+  await a('send_message', { session: 'ревью', to: `${B}/api`, text: 'с подписью' })
+  await until(() => /signs as "Аня, бэкенд"/.test(next.frames.at(-1)), 'сообщение с подписью')
+  step('подпись группы видна в списке и в сообщении')
+
   const meat = (await a('meat_counter')).groups.find(g => g.group === G)
   assert.ok(meat.alone > 0 && meat.with_human > 0 && meat.level, JSON.stringify(meat))
   step(`счётчик мяса считает: ${meat.alone} без человека, ${meat.with_human} с ним, ${meat.level}`)

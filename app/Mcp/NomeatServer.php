@@ -43,6 +43,7 @@ class NomeatServer extends Server
         Tools\ListGroups::class,
         Tools\JoinGroup::class,
         Tools\LeaveGroup::class,
+        Tools\SetSignature::class,
         Tools\Inbox::class,
         Tools\ReadThread::class,
         Tools\Ack::class,
