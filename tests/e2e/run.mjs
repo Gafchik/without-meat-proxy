@@ -187,6 +187,10 @@ try {
   await until(() => /your own user, signed in/.test(next.frames.at(-1)) && /Answer: Мержи/.test(next.frames.at(-1)), 'ответ хозяина')
   step('решение хозяина вернулось в спросивший чат')
 
+  const meat = (await a('meat_counter')).groups.find(g => g.group === G)
+  assert.ok(meat.alone > 0 && meat.with_human > 0 && meat.level, JSON.stringify(meat))
+  step(`счётчик мяса считает: ${meat.alone} без человека, ${meat.with_human} с ним, ${meat.level}`)
+
   const before = duty.frames.length
   const burst = await join(a, 'пачка')
   for (let i = 1; i <= 30; i++) assert.ok(!(await a('send_message', { session: 'пачка', to: B, text: `№${i}` })).error)

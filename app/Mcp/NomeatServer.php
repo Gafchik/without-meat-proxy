@@ -38,6 +38,7 @@ class NomeatServer extends Server
         Tools\Remember::class,
         Tools\Forget::class,
         Tools\ListNotes::class,
+        Tools\MeatCounterTool::class,
         Tools\ListPeers::class,
         Tools\ListGroups::class,
         Tools\JoinGroup::class,

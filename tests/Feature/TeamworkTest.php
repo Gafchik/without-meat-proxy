@@ -8,6 +8,7 @@ use App\Mcp\Tools\ClaimWork;
 use App\Mcp\Tools\Connect;
 use App\Mcp\Tools\Forget;
 use App\Mcp\Tools\ListNotes;
+use App\Mcp\Tools\MeatCounterTool;
 use App\Mcp\Tools\ReleaseWork;
 use App\Mcp\Tools\Remember;
 use App\Mcp\Tools\WithdrawQuestion;
@@ -20,6 +21,8 @@ use App\Models\User;
 use App\Nomeat\Frame;
 use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
+use App\Nomeat\MeatCounter;
+use App\Nomeat\Questions;
 use App\Nomeat\Telegram;
 use App\Nomeat\Waker;
 use App\Nomeat\Work;
@@ -249,5 +252,58 @@ class TeamworkTest extends TestCase
         $this->tool($this->vlad, Remember::class, ['group' => 'mobius', 'text' => 'ещё'])->assertHasErrors();
         $this->actingAs($this->zhenya)->post("/groups/{$this->mobius->id}/notes", ['text' => 'ещё'])->assertSessionHasErrors('text');
         $this->get("/groups/{$this->mobius->id}")->assertInertia(fn ($page) => $page->has('notes', 1)->where('notes.0.can_remove', true));
+    }
+
+    public function test_meat_is_counted_per_group_and_only_for_the_last_week(): void
+    {
+        $mailbox = app(Mailbox::class);
+        $counter = app(MeatCounter::class);
+        $level = fn () => $counter->week($this->zhenya)['groups'][$this->mobius->id]['level'];
+        $send = fn (bool $human) => $mailbox->send($this->review, 'женя/api', 'x', null, [], $human);
+
+        $this->assertNull($level());
+        $send(true);
+        $this->travel(8)->days();
+        $this->assertNull($level());
+
+        foreach (range(1, 4) as $_) {
+            $send(false);
+        }
+        $this->assertSame('broccoli', $level());
+        $send(true);
+        $this->assertSame('salad', $level());
+        $send(true);
+        $this->assertSame('sausage', $level());
+        foreach (range(1, 3) as $_) {
+            $send(true);
+        }
+        $this->assertSame('steak', $level());
+
+        // One's own sessions count only in one's own total, and other groups stay out of sight
+        $this->connect($this->zhenya, 'второй');
+        $mailbox->send($this->api, 'второй', 'x', null, [], false);
+        $mine = $counter->week($this->zhenya);
+        $this->assertSame([5, 5], [$mine['total']['alone'], $mine['total']['with_human']]);
+        $this->assertSame([4, 5], [$mine['groups'][$this->mobius->id]['alone'], $mine['groups'][$this->mobius->id]['with_human']]);
+        $this->assertSame(['name' => $this->vlad->name, 'times' => 5], $mine['groups'][$this->mobius->id]['most_wanted']);
+        $this->assertSame(4, $counter->week($this->vlad)['total']['alone']);
+
+        $eve = User::factory()->create(['handle' => 'ева']);
+        $this->tool($eve, MeatCounterTool::class)->assertOk()->assertDontSee('mobius')->assertSee('"alone":0');
+        $this->tool($this->zhenya, MeatCounterTool::class)->assertSee(['mobius', 'steak']);
+        $this->actingAs($this->zhenya)->get('/groups')->assertInertia(fn ($page) => $page->where('meat.total.alone', 5)->where("meat.levels.{$this->mobius->id}", 'steak'));
+        $this->get("/groups/{$this->mobius->id}")->assertInertia(fn ($page) => $page->where('meat.level', 'steak'));
+    }
+
+    public function test_polls_and_the_users_own_answers_are_not_messages_between_claudes(): void
+    {
+        app(Mailbox::class)->ask($this->review, 'падает?', null, [], true, 5, false);
+        $this->travel(6)->minutes();
+        app(Mailbox::class)->closeDuePolls();
+        $this->tool($this->zhenya, AskHuman::class, ['session' => 'api', 'question' => 'Мержить?']);
+        app(Questions::class)->answer(Question::sole(), 'Да', 'web panel');
+
+        $total = app(MeatCounter::class)->week($this->zhenya)['total'];
+        $this->assertSame([1, 0, 'broccoli'], [$total['alone'], $total['with_human'], $total['level']]);
     }
 }

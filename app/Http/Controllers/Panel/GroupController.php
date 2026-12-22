@@ -9,6 +9,7 @@ use App\Models\LinkSession;
 use App\Models\Note;
 use App\Models\User;
 use App\Nomeat\Groups;
+use App\Nomeat\MeatCounter;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Notes;
 use App\Nomeat\Presence;
@@ -24,9 +25,14 @@ class GroupController extends Controller
 {
     public function __construct(private Groups $groups, private Presence $presence) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, MeatCounter $counter): Response
     {
         return Inertia::render('Groups', [
+            'meat' => function () use ($request, $counter) {
+                $week = $counter->week($request->user());
+
+                return ['total' => $week['total'], 'levels' => (object) $week['groups']->map(fn (array $meat) => $meat['level'])->all()];
+            },
             'groups' => fn () => $request->user()->groups()->withCount('members')->orderBy('name')->get()
                 ->map(fn (Group $group) => [
                     ...$this->summary($group, $request->user()),
@@ -36,12 +42,13 @@ class GroupController extends Controller
         ]);
     }
 
-    public function show(Request $request, int $id): Response
+    public function show(Request $request, int $id, MeatCounter $counter): Response
     {
         $group = $this->visible($request, $id);
 
         return Inertia::render('Group', [
             'group' => fn () => $this->summary($group, $request->user()),
+            'meat' => fn () => $counter->week($request->user())['groups'][$group->id],
             'work' => fn () => app(Work::class)->activeIn($group)->get()->map(fn (Claim $claim) => [
                 'id' => $claim->id,
                 'who' => $claim->session->label(),

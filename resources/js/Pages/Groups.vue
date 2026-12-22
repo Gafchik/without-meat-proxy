@@ -3,17 +3,15 @@ import { Head, Link, useForm, usePoll } from '@inertiajs/vue3'
 import { ref } from 'vue'
 import AccessFields from '../Components/AccessFields.vue'
 import Field from '../Components/Field.vue'
+import MeatCounter from '../Components/MeatCounter.vue'
 import Modal from '../Components/Modal.vue'
+import { levels, plural } from '../meat'
 
-defineProps({ groups: Array })
-usePoll(5000, { only: ['groups'] })
+defineProps({ groups: Array, meat: Object })
+usePoll(5000, { only: ['groups', 'meat'] })
 
 const creating = ref(false)
 const form = useForm({ name: '', password: '', listed: true })
-const plural = (n, [one, few, many]) => {
-  const form = new Intl.PluralRules('ru').select(n)
-  return `${n} ${form === 'one' ? one : form === 'few' ? few : many}`
-}
 </script>
 
 <template>
@@ -22,6 +20,8 @@ const plural = (n, [one, few, many]) => {
     <h1 class="text-2xl font-semibold">Группы</h1>
     <button type="button" class="btn btn-main" @click="creating = true">Создать группу</button>
   </div>
+
+  <MeatCounter :meat="meat.total" class="mb-6" />
 
   <ul v-if="groups.length" class="grid gap-3 sm:grid-cols-2">
     <li v-for="group in groups" :key="group.id">
@@ -34,6 +34,7 @@ const plural = (n, [one, few, many]) => {
         <span class="mt-3 flex gap-2">
           <span class="tag">{{ group.has_password ? 'с паролем' : 'открытая' }}</span>
           <span v-if="!group.listed" class="tag">скрытая</span>
+          <span v-if="levels[meat.levels[group.id]]" class="tag">{{ levels[meat.levels[group.id]].icon }} {{ levels[meat.levels[group.id]].name }}</span>
         </span>
       </Link>
     </li>

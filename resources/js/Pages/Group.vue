@@ -4,10 +4,11 @@ import { computed, ref } from 'vue'
 import AccessFields from '../Components/AccessFields.vue'
 import CopyBox from '../Components/CopyBox.vue'
 import Field from '../Components/Field.vue'
+import MeatCounter from '../Components/MeatCounter.vue'
 import Modal from '../Components/Modal.vue'
 
-const props = defineProps({ group: Object, members: Array, work: Array, notes: Array })
-usePoll(5000, { only: ['members', 'work', 'notes'] })
+const props = defineProps({ group: Object, members: Array, work: Array, notes: Array, meat: Object })
+usePoll(5000, { only: ['members', 'work', 'notes', 'meat'] })
 
 const note = useForm({ text: '' })
 const addNote = () => note.post(`/groups/${props.group.id}/notes`, { preserveScroll: true, onSuccess: () => note.reset() })
@@ -71,6 +72,8 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
       <p v-else class="muted mt-2">Сессий в этой группе нет</p>
     </div>
   </section>
+
+  <MeatCounter :meat="meat" class="mt-8" />
 
   <section class="mt-8">
     <h2 class="mb-2 font-medium">Сейчас в работе</h2>
