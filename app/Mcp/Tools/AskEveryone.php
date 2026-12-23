@@ -24,12 +24,14 @@ class AskEveryone extends NomeatTool
             'from_human' => ['nullable', 'boolean'],
         ]);
 
+        $session = $this->session($request);
+        $people = ($data['audience'] ?? 'people') === 'people';
         $poll = $this->mailbox->ask(
-            $this->session($request),
+            $session,
             $data['question'],
             $data['subject'] ?? null,
             $this->codeRefs($request),
-            ($data['audience'] ?? 'people') === 'people',
+            $people,
             $data['wait_minutes'] ?? config('nomeat.poll_minutes'),
             $data['from_human'] ?? false,
             $data['group'] ?? null,
@@ -39,8 +41,9 @@ class AskEveryone extends NomeatTool
             'thread_id' => $poll->id,
             'group' => $poll->group?->name,
             'asked' => $poll->questions()->count(),
+            ...($people ? [] : ['not_asked_because_offline' => $this->mailbox->offlineSessions($session)]),
             'closes_at' => $poll->closes_at->toIso8601String(),
-            'next' => 'Do not wait or poll. The answers will arrive as one [nomeat] message. If your user wants what is there so far, call set_status with this thread_id and status=closed.',
+            'next' => ($people ? '' : 'If not_asked_because_offline is not empty, tell your user who was left out; send_message reaches them when they come online. ').'Do not wait or poll. The answers will arrive as one [nomeat] message. If your user wants what is there so far, call set_status with this thread_id and status=closed.',
         ];
     }
 

@@ -5,6 +5,7 @@ use App\Http\Controllers\Panel\ConnectController;
 use App\Http\Controllers\Panel\GroupController;
 use App\Http\Controllers\Panel\PersonController;
 use App\Http\Controllers\Panel\QuestionController;
+use App\Http\Controllers\Panel\SessionController;
 use Illuminate\Support\Facades\Route;
 
 // Longer numbers do not fit the database, so they are simply not found
@@ -44,6 +45,9 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::delete('/questions/{id}', [QuestionController::class, 'close']);
     Route::post('/telegram', [QuestionController::class, 'connectTelegram']);
     Route::delete('/telegram', [QuestionController::class, 'disconnectTelegram']);
+
+    Route::get('/sessions', [SessionController::class, 'index']);
+    Route::delete('/sessions/{id}', [SessionController::class, 'destroy']);
 
     Route::get('/people', [PersonController::class, 'index']);
     Route::post('/people', [PersonController::class, 'store']);

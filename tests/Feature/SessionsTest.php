@@ -1,0 +1,148 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Mcp\NomeatServer;
+use App\Mcp\Tools\AskEveryone;
+use App\Mcp\Tools\DeleteSession;
+use App\Models\LinkSession;
+use App\Models\Message;
+use App\Models\Thread;
+use App\Models\User;
+use App\Nomeat\Mailbox;
+use App\Nomeat\Presence;
+use App\Nomeat\Waker;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia;
+use Mockery\MockInterface;
+use Tests\TestCase;
+
+/** Removing the addresses of chats that are gone. */
+class SessionsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $zhenya;
+
+    private LinkSession $api;
+
+    private LinkSession $old;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->withoutVite();
+        $this->mock(Waker::class, fn (MockInterface $m) => $m->shouldReceive('wake'));
+        $this->zhenya = User::factory()->create(['handle' => 'женя', 'is_admin' => true]);
+        $this->api = $this->open('api');
+        $this->old = $this->open('gpt');
+    }
+
+    private function open(string $name, ?User $user = null): LinkSession
+    {
+        return app(Mailbox::class)->connect($user ?? $this->zhenya, $name, null, null, false)['session'];
+    }
+
+    private function write(LinkSession $from, string $to): Message
+    {
+        return app(Mailbox::class)->send($from, $to, 'привет', null, [], true);
+    }
+
+    private function remove(array $args, ?User $user = null)
+    {
+        return NomeatServer::actingAs($user ?? $this->zhenya)->tool(DeleteSession::class, $args);
+    }
+
+    public function test_deleting_needs_consent_and_keeps_the_threads(): void
+    {
+        $message = $this->write($this->api, 'gpt');
+
+        $this->remove(['name' => 'женя/gpt'])->assertOk()->assertSee(['Nothing has been done yet', 'Unread messages (1)']);
+        $this->assertModelExists($this->old);
+
+        $this->remove(['name' => 'женя/gpt', 'confirm' => true])->assertOk()->assertSee('"deleted":"женя/gpt"');
+        $this->assertModelMissing($this->old);
+        $this->assertNotNull($message->fresh()->acked_at);
+
+        // Neither a sibling nor a new dispatcher gets the unread messages
+        $dispatcher = $this->open(config('nomeat.dispatcher'));
+        $this->assertCount(0, app(Mailbox::class)->inbox($this->api, true));
+        $this->assertSame(0, app(Mailbox::class)->pendingFor($dispatcher)->count());
+
+        // The same chat can come back as a new session
+        $this->assertNotSame($this->old->id, $this->open('gpt')->id);
+    }
+
+    public function test_a_session_that_is_online_stays(): void
+    {
+        app(Presence::class)->mark($this->old->id);
+
+        $this->remove(['name' => 'gpt', 'confirm' => true])->assertHasErrors()->assertSee('is online');
+        $this->actingAs($this->zhenya)->delete("/sessions/{$this->old->id}")->assertSessionHasErrors('session');
+        $this->assertModelExists($this->old);
+    }
+
+    public function test_sessions_of_other_people_cannot_be_deleted_or_probed(): void
+    {
+        $vlad = User::factory()->create(['handle' => 'влад', 'is_admin' => true]);
+
+        $this->remove(['name' => 'gpt', 'confirm' => true], $vlad)->assertHasErrors();
+        $this->remove(['name' => 'женя/gpt', 'confirm' => true], $vlad)->assertHasErrors();
+        $this->actingAs($vlad)->delete("/sessions/{$this->old->id}")->assertNotFound();
+        $this->actingAs($vlad)->get('/sessions')->assertInertia(fn (AssertableInertia $page) => $page->has('sessions', 0));
+        $this->assertModelExists($this->old);
+    }
+
+    public function test_mail_of_a_deleted_dispatcher_waits_for_the_next_one(): void
+    {
+        $dispatcher = $this->open(config('nomeat.dispatcher'));
+        $message = $this->write($this->api, 'дежурный');
+        $own = $this->write($dispatcher, 'gpt')->thread;
+
+        app(Mailbox::class)->deleteSession($dispatcher);
+        app(Mailbox::class)->deleteSession($this->old);
+        $next = $this->open(config('nomeat.dispatcher'));
+
+        $this->assertSame([$message->id], app(Mailbox::class)->pendingFor($next)->pluck('id')->all());
+        // One session never ends up on both sides of a thread
+        $own->refresh();
+        $this->assertNotSame($own->from_session_id, $own->to_session_id);
+    }
+
+    public function test_a_question_to_everyone_closes_with_the_session_that_asked(): void
+    {
+        app(Presence::class)->mark($this->old->id);
+        $poll = app(Mailbox::class)->ask($this->api, 'падает?', null, [], false, 1, true);
+
+        $this->assertTrue(app(Mailbox::class)->deleteSession($this->api));
+        $this->travel(5)->minutes();
+        app(Mailbox::class)->closeDuePolls();
+
+        $this->assertSame('closed', $poll->fresh()->status);
+        $this->assertSame(0, $poll->messages()->count());
+    }
+
+    public function test_asking_own_sessions_names_those_who_are_offline(): void
+    {
+        $this->open('web');
+        app(Presence::class)->mark($this->old->id);
+
+        NomeatServer::actingAs($this->zhenya)->tool(AskEveryone::class, ['session' => 'api', 'question' => 'падает?', 'audience' => 'my_sessions'])
+            ->assertOk()->assertSee(['"asked":1', '"not_asked_because_offline":["женя/web"]']);
+        $this->assertSame(1, Thread::where('kind', 'question')->count());
+    }
+
+    public function test_the_panel_lists_and_deletes_own_sessions(): void
+    {
+        $this->write($this->api, 'gpt');
+
+        $this->actingAs($this->zhenya)->get('/sessions')->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('Sessions')->has('sessions', 2)
+            ->where('sessions.1.name', 'gpt')->where('sessions.1.unread', 1)->where('sessions.1.online', false)
+            ->missing('sessions.1.key_hash'));
+
+        $this->delete("/sessions/{$this->old->id}")->assertSessionHasNoErrors();
+        $this->assertModelMissing($this->old);
+    }
+}

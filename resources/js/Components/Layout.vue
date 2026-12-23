@@ -26,7 +26,7 @@ onUnmounted(router.on('flash', ({ detail }) => {
       <Link href="/groups" class="font-semibold">🥦 nomeat</Link>
       <nav class="flex gap-1 text-sm">
         <Link
-          v-for="[href, label] in [['/questions', 'Ждут тебя'], ['/groups', 'Группы'], ['/people', 'Люди']]" :key="href" :href="href"
+          v-for="[href, label] in [['/questions', 'Ждут тебя'], ['/groups', 'Группы'], ['/sessions', 'Чаты'], ['/people', 'Люди']]" :key="href" :href="href"
           class="rounded-lg px-3 py-1.5" :class="page.url.startsWith(href) ? 'bg-zinc-200 dark:bg-zinc-800' : 'hover:bg-zinc-100 dark:hover:bg-zinc-900'"
           :aria-current="page.url.startsWith(href) ? 'page' : undefined"
         >{{ label }}<span v-if="href === '/questions' && page.props.waiting" class="ml-1.5 rounded-full bg-green-700 px-1.5 text-xs text-white">{{ page.props.waiting }}</span></Link>

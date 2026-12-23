@@ -305,6 +305,36 @@ class Mailbox
             ->update(['acked_at' => now()]);
     }
 
+    /**
+     * Removes the address of a chat that is gone; its threads and messages stay. False while it is online.
+     * Unread messages count as handled, otherwise they would come up in other sessions. Only the
+     * dispatcher's are kept: other people write there, and the next dispatcher picks them up.
+     */
+    public function deleteSession(LinkSession $session): bool
+    {
+        return DB::transaction(function () use ($session) {
+            $session = LinkSession::lockForUpdate()->find($session->id);
+
+            if ($session === null) {
+                return true;
+            }
+
+            if ($this->presence->online($session)) {
+                return false;
+            }
+
+            if (! $session->isDispatcher()) {
+                $this->pendingFor($session)->reorder()->update(['acked_at' => now()]);
+            }
+
+            // Nobody is left to receive the summary
+            Thread::where('kind', 'poll')->where('status', 'open')->where('to_session_id', $session->id)->update(['status' => 'closed']);
+            $session->delete();
+
+            return true;
+        });
+    }
+
     /** @return Collection<int, Message> */
     public function inbox(LinkSession $session, bool $all): Collection
     {
@@ -434,11 +464,28 @@ class Mailbox
         return $group->members()->whereKeyNot($from->user_id)->orderBy('users.id')->pluck('users.id')->map(fn (int $id) => [$id, $dispatchers->get($id)]);
     }
 
+    /** @return Collection<int, LinkSession> */
+    private function otherSessions(LinkSession $from): Collection
+    {
+        return LinkSession::with('user')->where('user_id', $from->user_id)->whereKeyNot($from->id)
+            ->where('name', '!=', config('nomeat.dispatcher'))->orderBy('id')->get();
+    }
+
+    /**
+     * Those that ask() leaves out when it asks the user's own sessions.
+     *
+     * @return Collection<int, string>
+     */
+    public function offlineSessions(LinkSession $from): Collection
+    {
+        return $this->otherSessions($from)->reject(fn (LinkSession $s) => $this->presence->online($s))
+            ->map(fn (LinkSession $s) => $s->label())->values();
+    }
+
     /** @return Collection<int, array{int, int}> */
     private function otherOnlineSessions(LinkSession $from): Collection
     {
-        return LinkSession::where('user_id', $from->user_id)->whereKeyNot($from->id)
-            ->where('name', '!=', config('nomeat.dispatcher'))->orderBy('id')->get()
+        return $this->otherSessions($from)
             ->filter(fn (LinkSession $s) => $this->presence->online($s))
             ->map(fn (LinkSession $s) => [$s->user_id, $s->id])->values();
     }
@@ -536,7 +583,8 @@ class Mailbox
     {
         DB::transaction(function () use ($dispatcher) {
             $id = $dispatcher->user_id;
-            Thread::where('to_user_id', $id)->whereNull('to_session_id')->update(['to_session_id' => $dispatcher->id]);
+            // Never both sides of one thread, or it would talk to itself
+            Thread::where('to_user_id', $id)->whereNull('to_session_id')->where(fn (Builder $q) => $q->whereNull('from_session_id')->orWhere('from_session_id', '!=', $dispatcher->id))->update(['to_session_id' => $dispatcher->id]);
             Thread::where('from_user_id', $id)->whereNotIn('kind', ['poll', 'answer'])->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
             Message::where('recipient_user_id', $id)->whereNull('recipient_session_id')->update(['recipient_session_id' => $dispatcher->id]);
         });

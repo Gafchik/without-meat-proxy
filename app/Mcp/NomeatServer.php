@@ -40,6 +40,7 @@ class NomeatServer extends Server
         Tools\ListNotes::class,
         Tools\MeatCounterTool::class,
         Tools\ListPeers::class,
+        Tools\DeleteSession::class,
         Tools\ListGroups::class,
         Tools\JoinGroup::class,
         Tools\LeaveGroup::class,

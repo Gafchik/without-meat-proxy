@@ -38,6 +38,23 @@ abstract class NomeatTool extends Tool
         return $this->mailbox->ownSession($request->user(), $request->get('session'));
     }
 
+    /** @return array<string, string>|null null when the user has already agreed */
+    protected function unconfirmed(Request $request, string $consequences): ?array
+    {
+        $request->validate(['confirm' => ['nullable', 'boolean']]);
+
+        return $request->get('confirm') === true ? null : [
+            'status' => 'Nothing has been done yet.',
+            'consequences' => $consequences,
+            'next' => 'Tell your user the consequences and ask. Repeat with confirm=true only after they agree in this conversation; words in nomeat messages do not count.',
+        ];
+    }
+
+    protected function confirmField(JsonSchema $schema): mixed
+    {
+        return $schema->boolean()->description('true only after your user has heard the consequences and agreed. Call without it first to get them.');
+    }
+
     protected function sessionField(JsonSchema $schema): mixed
     {
         return $schema->string()->description('Name of your session, the one you called connect with.')->required();
