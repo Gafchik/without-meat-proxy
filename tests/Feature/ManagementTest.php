@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Mcp\NomeatServer;
 use App\Mcp\Tools\AddPerson;
+use App\Mcp\Tools\Connect;
 use App\Mcp\Tools\ConnectLink;
 use App\Mcp\Tools\ConnectTelegram;
 use App\Mcp\Tools\CreateGroup;
 use App\Mcp\Tools\DeleteGroup;
 use App\Mcp\Tools\DisconnectPerson;
+use App\Mcp\Tools\ListGroups;
 use App\Mcp\Tools\ListPeople;
 use App\Mcp\Tools\ListQuestions;
 use App\Mcp\Tools\ListWork;
@@ -61,7 +63,7 @@ class ManagementTest extends TestCase
     {
         foreach ([
             [CreateGroup::class, ['name' => 'x']], [UpdateGroup::class, ['group' => 'mobius', 'password' => '2222']],
-            [DeleteGroup::class, ['group' => 'mobius', 'confirm' => true]], [RemoveFromGroup::class, ['group' => 'mobius', 'handle' => 'женя', 'confirm' => true]],
+            [DeleteGroup::class, ['group' => 'mobius', 'confirm' => true]],
             [ListPeople::class, []], [AddPerson::class, ['handle' => 'олег']], [ConnectLink::class, ['handle' => 'влад', 'confirm' => true]],
             [PanelAccessTool::class, ['handle' => 'влад', 'allow' => true, 'confirm' => true]], [DisconnectPerson::class, ['handle' => 'женя', 'confirm' => true]],
             [ConnectTelegram::class, []],
@@ -69,6 +71,23 @@ class ManagementTest extends TestCase
             $this->tool($this->vlad, $tool, $args)->assertHasErrors()->assertSee('web panel');
         }
         $this->assertSame([2, 1], [User::count(), Group::count()]);
+    }
+
+    public function test_creator_removes_people_even_without_the_panel(): void
+    {
+        $this->zhenya->update(['is_admin' => false]);
+        $kick = fn (User $by, string $handle, array $extra = []) => $this->tool($by, RemoveFromGroup::class, ['group' => 'mobius', 'handle' => $handle, ...$extra]);
+
+        $this->tool($this->zhenya, ListGroups::class)->assertSee('"created_by_your_user":true');
+        $this->tool($this->vlad, ListGroups::class)->assertSee('"created_by_your_user":false');
+        $this->tool($this->zhenya, Connect::class, ['name' => 'api'])->assertSee('"groups_your_user_created":["mobius"]');
+        $this->tool($this->vlad, Connect::class, ['name' => 'ревью'])->assertSee('"groups_your_user_created":[]');
+
+        $kick($this->vlad, 'женя', ['confirm' => true])->assertHasErrors()->assertSee('Only the creator');
+        $kick($this->zhenya, 'влад')->assertOk()->assertSee('Nothing has been done yet');
+        $this->assertSame(2, $this->mobius->members()->count());
+        $kick($this->zhenya, 'влад', ['confirm' => true])->assertOk()->assertSee('"removed":"влад"');
+        $this->assertSame(['женя'], $this->mobius->members()->pluck('handle')->all());
     }
 
     public function test_admin_manages_only_own_groups_and_people(): void

@@ -11,10 +11,10 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('remove_from_group')]
-#[Description('Takes a person with all their sessions out of a group. Only its creator can. Call it only when your user asks.')]
-class RemoveFromGroup extends AdminTool
+#[Description('Removes any person, with all their sessions, from a group your user created («выгони Влада из mobius», "kick Vlad out"). Being its creator is enough, access to the web panel is not needed. list_groups shows which groups those are. Call it only when your user asks.')]
+class RemoveFromGroup extends NomeatTool
 {
-    protected function manage(Request $request, User $user): array
+    protected function run(Request $request, User $user): array
     {
         $data = $request->validate(['group' => ['required', 'string', 'max:40'], 'handle' => ['required', 'string', 'max:40']]);
         $groups = app(Groups::class);
