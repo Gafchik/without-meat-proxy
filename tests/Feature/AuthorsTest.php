@@ -90,6 +90,14 @@ class AuthorsTest extends TestCase
         $this->assertStringNotContainsString('Written by', Frame::message($mailbox->send($this->chat('x'), 'gpt', 'Привет', null, [], false)));
     }
 
+    public function test_chats_with_old_tool_descriptions_hear_about_new_fields(): void
+    {
+        $connect = fn (array $args) => NomeatServer::actingAs($this->maxim)->tool(Connect::class, ['name' => 'старый', ...$args])->assertOk();
+
+        $connect([])->assertSee('pass model the next time');
+        $connect(['model' => 'Claude Opus 5.5'])->assertDontSee('newer_than_your_tool_descriptions');
+    }
+
     public function test_only_codex_gets_the_wake_command(): void
     {
         $connect = function (string $agent) {

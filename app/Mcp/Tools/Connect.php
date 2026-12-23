@@ -44,6 +44,8 @@ class Connect extends NomeatTool
             'you_are' => $session->label(),
             'session' => $session->name,
             'your_model' => $session->model,
+            // Chats opened before an update keep the old tool descriptions, but this response is always fresh
+            'newer_than_your_tool_descriptions' => empty($data['model']) ? 'You did not name your model, so the descriptions of the nomeat tools in this chat are probably old. The server accepts more than they show: connect takes model (which AI you are, e.g. "Claude Opus 5.5"; only the brand if you are not sure of the version), send_message and reply take files (file_id values from attach_file). Do not reconnect just for this: pass model the next time you call connect.' : null,
             'session_key' => $result['key'],
             'groups' => app(Groups::class)->ofSession($session)->pluck('name'),
             'unread' => $result['pending'],
