@@ -223,6 +223,8 @@ try {
   const sh = command => execFileSync('sh', ['-c', command], { env: { ...process.env, PATH: `${box}:${process.env.PATH}`, CODEX_THREAD_ID: 'thread-1' }, encoding: 'utf8' })
   const loops = () => { try { return execFileSync('/usr/bin/pgrep', ['-f', `nomeat-loop-${gpt.next_step.stop_command.match(/N=([\w-]+)/)[1]}$`], { encoding: 'utf8' }).trim().split('\n').length } catch { return 0 } }
   open(true)
+  const alerts = () => { try { return readFileSync(path(box, 'shown'), 'utf8') } catch { return '' } }
+  writeFileSync(path(box, 'osascript'), `#!/bin/sh\necho "$@" >> '${path(box, 'shown')}'\n`, { mode: 0o755 })
   try {
     assert.match(sh(gpt.next_step.wake_command), /nomeat: listening/)
     sh(gpt.next_step.wake_command)
@@ -232,6 +234,10 @@ try {
     await until(queued, 'уведомление в Codex')
     assert.match(queued(), /^queue --thread thread-1 --message \[nomeat\] New messages/)
     assert.ok(!queued().includes('секретный'))
+    await c('ask_human', { session: 'gpt', question: 'секретный вопрос?' })
+    await until(alerts, 'всплывающее уведомление')
+    assert.match(alerts(), /^-e display notification "Открой чат.*" with title "nomeat: gpt ждёт тебя"/)
+    assert.ok(!alerts().includes('секретный'))
     open(false)
     await sleep(5500)
     rmSync(path(box, 'queued'))
@@ -242,7 +248,7 @@ try {
     await until(queued, 'уведомление после открытия ChatGPT')
     await c('connect', { name: 'gpt', takeover: true })
     await until(() => loops() === 0, 'цикл завершился, когда имя забрали')
-    step('Codex просыпается, в том числе после перезапуска, текст сообщения в уведомление не попадает')
+    step('Codex просыпается, в том числе после перезапуска, и зовёт хозяина, текст сообщения в уведомление не попадает')
   } finally {
     try { sh(gpt.next_step.stop_command) } catch {}
     rmSync(box, { recursive: true, force: true })

@@ -98,7 +98,7 @@ class AuthorsTest extends TestCase
             return NomeatServer::actingAs($this->maxim)->tool(Connect::class, ['name' => 'мой чат']);
         };
 
-        $connect('codex-mcp-client/0.180.0')->assertSee(['wake_command', 'CODEX_THREAD_ID'])->assertDontSee('Monitor again');
+        $connect('codex-mcp-client/0.180.0')->assertSee(['wake_command', 'CODEX_THREAD_ID', 'calling_your_user'])->assertDontSee('Monitor again');
         $connect('claude-code/2.1')->assertDontSee('wake_command')->assertSee(['Monitor again', 'Call inbox']);
     }
 
@@ -120,6 +120,12 @@ class AuthorsTest extends TestCase
         $this->assertSame('', $this->get($old)->assertStatus(200)->getContent());
         $this->get($old)->assertNoContent();
         $this->assertSame(2, app(Mailbox::class)->pendingFor($this->chat('gpt'))->count());
+
+        foreach (['Мержить?', 'Точно?'] as $text) {
+            Question::create(['user_id' => $this->maxim->id, 'link_session_id' => $this->chat('gpt')->id, 'text' => $text, 'options' => []]);
+        }
+        $this->get($old)->assertStatus(202);
+        $this->get($old)->assertNoContent();
 
         app(Mailbox::class)->connect($this->maxim, 'gpt', null, null, true);
         $this->get($old)->assertStatus(410);

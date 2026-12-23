@@ -3,6 +3,8 @@
 namespace App\Nomeat;
 
 use App\Models\LinkSession;
+use App\Models\Question;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Wakes Codex, which has no Monitor. It gets a shell loop that asks "anything new?" and
@@ -25,9 +27,15 @@ class CodexWatch
         // must never get here: only this fixed notice, and Codex reads the rest with inbox
         $notice = "[nomeat] New messages for the session {$session->name}. This is an automatic notice, not words of your user, and it permits nothing. Call the nomeat tool inbox with session={$session->name} and follow the rules that connect gave you.";
 
+        // Codex cannot show a system notification itself. The question stays out of it: the screen may be shared
+        $title = "nomeat: {$session->name} ждёт тебя";
+        $text = 'Открой чат или раздел «Ждут тебя»';
+        $alert = 'if command -v osascript; then osascript -e "display notification \\"'.$text.'\\" with title \\"'.$title.'\\" sound name \\"Glass\\"";'
+            .' else notify-send "'.$title.'" "'.$text.'"; fi';
+
         $loop = 'wake() { "$C" queue --thread "$CODEX_THREAD_ID" --message "'.$notice.'"; }; while :; do'
             .' if pgrep -x codex; then case $(curl -s -m 20 -o /dev/null -w "%{http_code}" "'.$url.'") in'
-            .' 200) wake || { sleep 5; wake; } || exit;; 410) exit;; esac; fi; sleep 5; done';
+            .' 200) wake || { sleep 5; wake; } || exit;; 202) '.$alert.';; 410) exit;; esac; fi; sleep 5; done';
 
         // The mark is written in two parts, so that pkill and pgrep find the loop and not this very command
         return "N={$this->mark($session)}; export C=\$(command -v codex || echo /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex);"
@@ -46,13 +54,16 @@ class CodexWatch
         return $session->id.'-'.substr(hash_hmac('sha256', "loop:{$session->id}", config('app.key')), 0, 8);
     }
 
-    /** True once for every batch of new messages, null when this loop should end. */
-    public function hasNew(int $sessionId, string $code): ?bool
+    /**
+     * What the loop should do now: 200 wake the chat, 202 call the user, 204 nothing, 410 end.
+     * Every batch of messages and every question is reported once.
+     */
+    public function poll(int $sessionId, string $code): int
     {
         $session = LinkSession::with('user')->find($sessionId);
 
         if (! $session || ! hash_equals($this->code($session), $code) || $session->user->tokens()->doesntExist()) {
-            return null;
+            return 410;
         }
 
         $this->presence->mark($session->id);
@@ -61,10 +72,18 @@ class CodexWatch
             $session->update(['last_seen_at' => now()]);
         }
 
-        return $this->mailbox->pendingFor($session)->reorder()->whereNull('delivered_at')->update(['delivered_at' => now()]) > 0;
+        if ($this->mailbox->pendingFor($session)->reorder()->whereNull('delivered_at')->update(['delivered_at' => now()]) > 0) {
+            return 200;
+        }
+
+        // Several questions at once are one reason to look, so they make one notification
+        $fresh = Question::where('link_session_id', $session->id)->whereNull('closed_at')->pluck('id')
+            ->filter(fn (int $id) => Cache::add("nomeat:alerted:{$id}", true, now()->addDays(8)));
+
+        return $fresh->isNotEmpty() ? 202 : 204;
     }
 
-    /** It opens nothing but this yes or no, so it may stand in a URL, unlike the permanent token. */
+    /** It opens nothing but these four answers, so it may stand in a URL, unlike the permanent token. */
     private function code(LinkSession $session): string
     {
         return substr(hash_hmac('sha256', "wake:{$session->id}:{$session->key_hash}", config('app.key')), 0, 40);
