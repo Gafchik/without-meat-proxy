@@ -53,6 +53,7 @@ class GroupController extends Controller
             'work' => fn () => app(Work::class)->activeIn($group)->get()->map(fn (Claim $claim) => [
                 'id' => $claim->id,
                 'who' => $claim->session->label(),
+                'model' => $claim->session->model,
                 'online' => $this->presence->online($claim->session),
                 'about' => $claim->about,
                 'repo' => $claim->repo,
@@ -81,6 +82,7 @@ class GroupController extends Controller
                     'is_owner' => $user->id === $group->owner_id,
                     'sessions' => $sessions->get($user->id, collect())->map(fn (LinkSession $session) => [
                         'name' => $session->name,
+                        'model' => $session->model,
                         'about' => $session->about,
                         'online' => $this->presence->online($session),
                         'last_seen' => $session->last_seen_at?->diffForHumans(),

@@ -48,6 +48,7 @@ class ListPeers extends NomeatTool
     {
         return [
             'address' => $session->label(),
+            'model' => $session->model,
             'online' => app(Presence::class)->online($session),
             'last_seen' => $session->last_seen_at?->locale('en')->diffForHumans(),
             'about' => $session->about,

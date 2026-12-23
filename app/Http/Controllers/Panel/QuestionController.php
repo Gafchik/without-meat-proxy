@@ -20,6 +20,7 @@ class QuestionController extends Controller
         $present = fn (Question $question) => [
             'id' => $question->id,
             'session' => $question->session->name,
+            'model' => $question->session->model,
             'online' => $presence->online($question->session),
             'text' => $question->text,
             'options' => $question->options,

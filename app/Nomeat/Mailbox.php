@@ -26,11 +26,11 @@ class Mailbox
     ) {}
 
     /** @return array{session: LinkSession, key: string, resumed: bool, url: string, pending: int} */
-    public function connect(User $user, string $name, ?string $about, ?string $key, bool $takeover): array
+    public function connect(User $user, string $name, ?string $about, ?string $key, bool $takeover, ?string $model = null, ?string $program = null): array
     {
         $name = $this->normalizeName($name);
 
-        [$session, $key, $resumed] = DB::transaction(function () use ($user, $name, $about, $key, $takeover) {
+        [$session, $key, $resumed] = DB::transaction(function () use ($user, $name, $about, $key, $takeover, $model, $program) {
             $session = LinkSession::where('user_id', $user->id)->where('name', $name)->lockForUpdate()->first();
             $sameChat = $session && $key !== null && hash_equals($session->key_hash, hash('sha256', $key));
 
@@ -45,6 +45,8 @@ class Mailbox
             $session ??= new LinkSession(['user_id' => $user->id, 'name' => $name]);
             $session->key_hash = hash('sha256', $key);
             $session->about = $about ?? $session->about;
+            // Another chat under the same name may be another AI
+            $session->model = $model ?? ($sameChat ? $session->model : null) ?? $program;
             $session->save();
 
             return [$session, $key, $sameChat];
@@ -410,6 +412,7 @@ class Mailbox
         $message = $thread->messages()->create([
             'sender_user_id' => $from->user_id,
             'sender_label' => $from->label(),
+            'sender_model' => $from->model,
             'recipient_user_id' => $userId,
             'recipient_session_id' => $sessionId,
             'body' => $body,
@@ -478,7 +481,8 @@ class Mailbox
 
             // Quoted line by line, so one person's answer cannot pose as someone else's
             $text = mb_substr($answers->pluck('body')->implode("\n"), 0, 1500);
-            $answered[] = "{$answers->last()->sender_label}, thread #{$thread->id}:\n> ".preg_replace('/\R/u', "\n> ", $text);
+            $model = $answers->last()->sender_model;
+            $answered[] = $answers->last()->sender_label.($model ? " ({$model})" : '').", thread #{$thread->id}:\n> ".preg_replace('/\R/u', "\n> ", $text);
         }
 
         $total = count($answered) + count($silent);

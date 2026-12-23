@@ -29,7 +29,7 @@ const connect = () => router.post('/telegram', {}, { preserveScroll: true, onFla
 
   <ul v-if="questions.length" class="space-y-3">
     <li v-for="question in questions" :key="question.id" class="card p-5">
-      <p class="muted">{{ question.session }}, {{ question.asked }}<template v-if="!question.online">. Чат не в сети, ответ он получит, когда подключится</template></p>
+      <p class="muted">{{ question.session }}{{ question.model ? ` (${question.model})` : '' }}, {{ question.asked }}<template v-if="!question.online">. Чат не в сети, ответ он получит, когда подключится</template></p>
       <p class="mt-2 break-words whitespace-pre-line">{{ question.text }}</p>
       <div v-if="question.options.length" class="mt-4 flex flex-wrap gap-2">
         <button

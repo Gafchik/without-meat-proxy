@@ -4,7 +4,7 @@ namespace App\Nomeat;
 
 use App\Models\Message;
 
-/** Text of a socket event, i.e. what Claude sees when a message arrives. */
+/** Text of a socket event, i.e. what the AI sees when a message arrives. */
 class Frame
 {
     public static function message(Message $message): string
@@ -23,6 +23,10 @@ class Frame
                 default => ' (another person'.($thread->group ? ', group '.$thread->group->name.self::signature($message) : '').')',
             },
         ];
+
+        if ($author = app(Authors::class)->of($message)) {
+            $lines[] = "Written by: {$author}, as they call themselves";
+        }
 
         if ($note = self::note($message)) {
             $lines[] = $note;

@@ -33,6 +33,7 @@ class ClaimWork extends NomeatTool
             'until' => $claim->expires_at->toIso8601String(),
             'conflicts' => $conflicts->map(fn (Claim $other) => [
                 'who' => $other->session->label(),
+                'model' => $other->session->model,
                 'online' => app(Presence::class)->online($other->session),
                 'about' => $other->about,
                 'branch' => $other->branch,

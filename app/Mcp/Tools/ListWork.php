@@ -22,6 +22,7 @@ class ListWork extends NomeatTool
 
         return ['group' => $group->name, 'work' => app(Work::class)->activeIn($group)->get()->map(fn (Claim $claim) => [
             'who' => $claim->session->label(),
+            'model' => $claim->session->model,
             'online' => app(Presence::class)->online($claim->session),
             'about' => $claim->about,
             'repo' => $claim->repo,

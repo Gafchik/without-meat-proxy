@@ -41,7 +41,7 @@ function listen(url) {
 }
 
 async function join(call, name, extra = {}) {
-  const c = await call('connect', { name, ...extra })
+  const c = await call('connect', { name, model: 'GPT Astra 6.3', ...extra })
   assert.ok(!c.error, c.error)
   const l = listen(c.next_step.monitor.ws.url)
   l.info = c
@@ -89,6 +89,8 @@ try {
   await until(() => duty.frames.length === 2, 'сообщение дежурному')
   console.log(`  отправка и доставка: ${Math.round(performance.now() - t0)} мс`)
   assert.match(duty.frames[1], /file: app\/OrderService\.php:142/)
+  assert.match(duty.frames[1], /Written by: .+ \(GPT Astra 6\.3\)/)
+  step('в сообщении видно, какая модель пишет')
 
   assert.ok((await b('move_thread', { session: 'дежурный', thread_id: sent.thread_id, to: 'api' })).error)
   await b('join_group', { session: 'api', group: G })

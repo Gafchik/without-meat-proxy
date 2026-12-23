@@ -75,6 +75,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
         <li v-for="session in member.sessions" :key="session.name" class="flex items-baseline gap-2 text-sm">
           <span class="size-2 shrink-0 rounded-full" :class="session.online ? 'bg-green-600' : 'bg-zinc-300 dark:bg-zinc-700'" aria-hidden="true" />
           <span class="shrink-0 font-medium">{{ session.name }}</span>
+          <span v-if="session.model" class="muted min-w-0 truncate" :title="session.model">{{ session.model }}</span>
           <span class="muted min-w-0 flex-1 truncate" :title="session.about">{{ session.about }}</span>
           <span class="muted shrink-0">{{ session.online ? 'в сети' : session.last_seen ?? 'не в сети' }}</span>
         </li>
@@ -89,7 +90,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <h2 class="mb-2 font-medium">Сейчас в работе</h2>
     <ul v-if="work.length" class="card divide-y divide-zinc-200 dark:divide-zinc-800">
       <li v-for="item in work" :key="item.id" class="p-5 text-sm">
-        <p><span class="font-medium">{{ item.who }}</span> {{ item.about }} <span v-if="!item.online" class="tag">чат не в сети</span></p>
+        <p><span class="font-medium">{{ item.who }}</span>{{ item.model ? ` (${item.model})` : '' }} {{ item.about }} <span v-if="!item.online" class="tag">чат не в сети</span></p>
         <p class="muted mt-1 break-all">{{ item.repo }}{{ item.branch ? `, ветка ${item.branch}` : '' }}: {{ item.paths.join(', ') }}</p>
       </li>
     </ul>

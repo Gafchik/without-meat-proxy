@@ -6,6 +6,7 @@ use App\Models\LinkSession;
 use App\Models\Message;
 use App\Models\Note;
 use App\Models\User;
+use App\Nomeat\Authors;
 use App\Nomeat\Files;
 use App\Nomeat\Mailbox;
 use App\Nomeat\NomeatException;
@@ -88,6 +89,7 @@ abstract class NomeatTool extends Tool
             'thread_id' => $message->thread_id,
             'group' => $message->thread->group?->name,
             'from' => $message->sender_label,
+            'written_by' => app(Authors::class)->of($message),
             'from_human' => $message->from_human,
             'text' => $message->body,
             'meta' => $message->meta,
