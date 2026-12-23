@@ -47,7 +47,7 @@ class HandOffTask extends NomeatTool
             'thread_id' => $message->thread_id,
             'group' => $message->thread->group?->name,
             'message_id' => $message->id,
-            'status' => $message->recipient_session_id ? 'Sent. The recipient will accept or decline in this thread.' : 'Saved. The recipient has no dispatcher yet, so the task is waiting in their inbox.',
+            'status' => $message->recipient_session_id ? $this->delivery($message, 'Sent. The recipient will accept or decline in this thread.') : 'Saved. The recipient has no dispatcher yet, so the task is waiting in their inbox.',
         ];
     }
 

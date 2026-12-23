@@ -4,17 +4,23 @@ namespace Tests\Feature;
 
 use App\Mcp\NomeatServer;
 use App\Mcp\Tools\AskEveryone;
+use App\Mcp\Tools\Connect;
 use App\Mcp\Tools\DeleteSession;
+use App\Mcp\Tools\Reply;
+use App\Mcp\Tools\SendMessage;
 use App\Models\LinkSession;
 use App\Models\Message;
 use App\Models\Thread;
 use App\Models\User;
+use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
 use App\Nomeat\Presence;
 use App\Nomeat\Waker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Inertia\Testing\AssertableInertia;
 use Mockery\MockInterface;
+use RuntimeException;
 use Tests\TestCase;
 
 /** Removing the addresses of chats that are gone. */
@@ -131,6 +137,60 @@ class SessionsTest extends TestCase
         NomeatServer::actingAs($this->zhenya)->tool(AskEveryone::class, ['session' => 'api', 'question' => 'падает?', 'audience' => 'my_sessions'])
             ->assertOk()->assertSee(['"asked":1', '"not_asked_because_offline":["женя/web"]']);
         $this->assertSame(1, Thread::where('kind', 'question')->count());
+    }
+
+    public function test_rules_are_repeated_only_when_needed(): void
+    {
+        $first = app(Mailbox::class)->connect($this->zhenya, 'web', null, null, false);
+        $again = fn (array $extra = []) => NomeatServer::actingAs($this->zhenya)->tool(Connect::class, ['name' => 'web', 'model' => 'Claude', 'session_key' => $first['key'], ...$extra])->assertOk();
+
+        $again()->assertSee('on_message');
+        $again()->assertDontSee('on_message')->assertSee(['full_rules=true', 'next_step', 'unread', 'groups_your_user_created']);
+        $again(['full_rules' => true])->assertSee('on_message');
+        $this->travel(25)->hours();
+        $again()->assertSee('on_message');
+        $again()->assertDontSee('on_message');
+
+        // Another chat under the same name has never seen them
+        $again(['session_key' => null])->assertSee('on_message');
+    }
+
+    public function test_sender_learns_that_nobody_is_there(): void
+    {
+        $send = fn () => NomeatServer::actingAs($this->zhenya)->tool(SendMessage::class, ['session' => 'api', 'to' => 'gpt', 'text' => 'привет', 'from_human' => true])->assertOk();
+
+        $send()->assertSee(['женя/gpt is offline', 'last seen: never']);
+        app(Presence::class)->mark($this->old->id);
+        $send()->assertSee('"status":"Sent."');
+    }
+
+    public function test_reply_does_not_reveal_a_session_that_left_the_group(): void
+    {
+        $vlad = User::factory()->create(['handle' => 'влад']);
+        $group = app(Groups::class)->create($this->zhenya, 'mobius', null, true);
+        $group->members()->attach($vlad);
+        $review = $this->open('ревью', $vlad);
+        $group->sessions()->attach([$this->api->id, $review->id]);
+        $thread = app(Mailbox::class)->send($this->api, 'влад/ревью', 'привет', null, [], true)->thread_id;
+        $reply = fn () => NomeatServer::actingAs($vlad)->tool(Reply::class, ['session' => 'ревью', 'thread_id' => $thread, 'text' => 'да', 'from_human' => true])->assertOk();
+
+        $reply()->assertSee('is offline');
+        $group->sessions()->detach($this->api->id);
+        $reply()->assertDontSee('offline');
+    }
+
+    public function test_unexpected_errors_do_not_show_their_text(): void
+    {
+        config(['app.debug' => true]);
+        Exceptions::fake();
+        $this->mock(Mailbox::class, fn (MockInterface $m) => $m->shouldReceive('ownSession')->andThrow(new RuntimeException('SQLSTATE[42P01] host=postgres')));
+
+        NomeatServer::actingAs($this->zhenya)->tool(SendMessage::class, ['session' => 'api', 'to' => 'gpt', 'text' => 'привет'])
+            ->assertHasErrors()->assertSee('try once more')->assertDontSee('SQLSTATE');
+        Exceptions::assertReported(RuntimeException::class);
+
+        // Mistakes in the arguments still say what is wrong
+        NomeatServer::actingAs($this->zhenya)->tool(SendMessage::class, ['session' => 'api', 'to' => 'gpt'])->assertHasErrors()->assertSee('text');
     }
 
     public function test_the_panel_lists_and_deletes_own_sessions(): void

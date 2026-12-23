@@ -19,6 +19,10 @@ use Workerman\Worker;
  */
 class SocketServer
 {
+    /** The same chat connected again. */
+    public const CLOSE_RENEWED = 4000;
+
+    /** Another chat took the name. */
     public const CLOSE_REPLACED = 4001;
 
     public const CLOSE_BAD_TICKET = 4003;
@@ -91,7 +95,10 @@ class SocketServer
         $ticket = preg_match('#^/listen/([A-Za-z0-9]{48})$#', $request->path(), $m) ? $m[1] : null;
         $id = $ticket ? $this->tickets->redeem($ticket) : null;
 
-        if ($id === null || ! LinkSession::whereKey($id)->exists()) {
+        // It changes when another chat takes the name
+        $keyHash = $id === null ? null : LinkSession::whereKey($id)->value('key_hash');
+
+        if ($keyHash === null) {
             $this->closeWith($connection, self::CLOSE_BAD_TICKET, 'ticket expired, call connect again');
 
             return;
@@ -100,12 +107,15 @@ class SocketServer
         $previous = $this->connections[$id] ?? null;
 
         $connection->nomeatSession = $id;
+        $connection->nomeatKeyHash = $keyHash;
         $connection->nomeatPongAt = time();
         $connection->nomeatSent = [];
         $this->connections[$id] = $connection;
 
         if ($previous) {
-            $this->closeWith($previous, self::CLOSE_REPLACED, 'replaced by a newer connection');
+            $previous->nomeatKeyHash === $keyHash
+                ? $this->closeWith($previous, self::CLOSE_RENEWED, 'you connected again, the new connection is listening')
+                : $this->closeWith($previous, self::CLOSE_REPLACED, 'another chat took this name');
         }
 
         $this->presence->mark($id);

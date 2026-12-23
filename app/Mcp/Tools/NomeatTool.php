@@ -8,12 +8,18 @@ use App\Models\Note;
 use App\Models\User;
 use App\Nomeat\Authors;
 use App\Nomeat\Files;
+use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
 use App\Nomeat\NomeatException;
+use App\Nomeat\Presence;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
+use Throwable;
 
 abstract class NomeatTool extends Tool
 {
@@ -28,7 +34,35 @@ abstract class NomeatTool extends Tool
             return Response::json($this->run($request, $request->user()));
         } catch (NomeatException $e) {
             return Response::error($e->getMessage());
+        } catch (ValidationException|AuthenticationException|AuthorizationException $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            // The text of such an error may name the database or show a query
+            report($e);
+
+            return Response::error('Something went wrong on the nomeat server, or it is being updated. Wait a minute and try once more; if you were sending something, check with read_thread or search_threads first whether it arrived. If it fails again, tell your user: the details are in the server log.');
         }
+    }
+
+    /** Tells the sender when nobody is there to read the message now, but never more than list_peers shows. */
+    protected function delivery(Message $message, string $online = 'Sent.'): string
+    {
+        $session = $message->recipient_session_id ? LinkSession::with('user')->find($message->recipient_session_id) : null;
+
+        if ($session === null) {
+            return 'Saved. No session holds the other side now; it waits for the dispatcher of that person.';
+        }
+
+        $visible = $session->user_id === $message->sender_user_id
+            || ($message->thread->group && app(Groups::class)->contains($message->thread->group, $session));
+
+        if (! $visible || app(Presence::class)->online($session)) {
+            return $online;
+        }
+
+        $seen = $session->last_seen_at?->locale('en')->diffForHumans() ?? 'never';
+
+        return "Saved, but {$session->label()} is offline (last seen: {$seen}) and gets it only after connecting again. Tell your user; if that chat is gone, they may want another session from list_peers.";
     }
 
     protected function session(Request $request): LinkSession

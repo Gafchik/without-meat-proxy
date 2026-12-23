@@ -27,7 +27,7 @@ class Reply extends NomeatTool
 
         $message = $this->mailbox->reply($this->session($request), $data['thread_id'], $data['text'], $this->codeRefs($request), $data['status'] ?? null, $data['from_human'] ?? false, $data['files'] ?? []);
 
-        return ['thread_id' => $message->thread_id, 'message_id' => $message->id, 'status' => 'Sent.'];
+        return ['thread_id' => $message->thread_id, 'message_id' => $message->id, 'status' => $this->delivery($message)];
     }
 
     public function schema(JsonSchema $schema): array

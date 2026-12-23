@@ -129,9 +129,16 @@ try {
   }
 
   const next = await join(b, 'api', { session_key: api.info.session_key })
-  await until(() => api.closed === 4001, 'старое соединение закрыто')
+  await until(() => api.closed === 4000, 'старое соединение закрыто')
   assert.ok((await b('connect', { name: 'api' })).error)
   assert.ok((await mine()).find(s => s.address.endsWith('/api')).online)
+  const robbed = await join(b, 'проба')
+  const thief = await join(b, 'проба', { takeover: true })
+  await until(() => robbed.closed === 4001, 'имя забрал другой чат')
+  thief.ws.close()
+  await sleep(500)
+  assert.ok((await b('delete_session', { name: 'проба', confirm: true })).deleted)
+  assert.ok(!(await mine()).some(s => s.address.endsWith('/проба')))
   step('переподключение по ключу, чужой чат имя не займёт')
 
   await sleep(200)
