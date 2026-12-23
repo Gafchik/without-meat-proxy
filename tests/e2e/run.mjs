@@ -1,6 +1,6 @@
 // End-to-end check against running containers: node tests/e2e/run.mjs
 // Creates three temporary people and removes them (with their threads) at the end.
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -218,20 +218,33 @@ try {
   const queued = () => { try { return readFileSync(path(box, 'queued'), 'utf8') } catch { return '' } }
   writeFileSync(path(box, 'codex'), `#!/bin/sh\necho "$@" >> '${path(box, 'queued')}'\n`, { mode: 0o755 })
   const gpt = await caller(key, 'codex-mcp-client/1')('connect', { name: 'gpt' })
-  const loop = spawn('sh', ['-c', gpt.next_step.wake_command], { env: { ...process.env, PATH: `${box}:${process.env.PATH}`, CODEX_THREAD_ID: 'thread-1' }, detached: true, stdio: 'ignore' })
-  let ended = false
-  loop.on('exit', () => { ended = true })
+  // Codex "runs" as long as the stand-in for pgrep -x says so; other calls go to the real one
+  const open = yes => writeFileSync(path(box, 'pgrep'), `#!/bin/sh\n[ "$1" = -x ] && exit ${yes ? 0 : 1}\nexec /usr/bin/pgrep "$@"\n`, { mode: 0o755 })
+  const sh = command => execFileSync('sh', ['-c', command], { env: { ...process.env, PATH: `${box}:${process.env.PATH}`, CODEX_THREAD_ID: 'thread-1' }, encoding: 'utf8' })
+  const loops = () => { try { return execFileSync('/usr/bin/pgrep', ['-f', `nomeat-loop-${gpt.next_step.stop_command.match(/N=([\w-]+)/)[1]}$`], { encoding: 'utf8' }).trim().split('\n').length } catch { return 0 } }
+  open(true)
   try {
+    assert.match(sh(gpt.next_step.wake_command), /nomeat: listening/)
+    sh(gpt.next_step.wake_command)
+    assert.equal(loops(), 1)
     await c('connect', { name: 'сосед' })
     await c('send_message', { session: 'сосед', to: `${C}/gpt`, text: 'секретный текст' })
     await until(queued, 'уведомление в Codex')
     assert.match(queued(), /^queue --thread thread-1 --message \[nomeat\] New messages/)
     assert.ok(!queued().includes('секретный'))
+    open(false)
+    await sleep(5500)
+    rmSync(path(box, 'queued'))
+    await c('send_message', { session: 'сосед', to: `${C}/gpt`, text: 'пока закрыто' })
+    await sleep(5500)
+    assert.equal(queued(), '')
+    open(true)
+    await until(queued, 'уведомление после открытия ChatGPT')
     await c('connect', { name: 'gpt', takeover: true })
-    await until(() => ended, 'цикл завершился, когда имя забрали')
-    step('Codex просыпается, текст сообщения в уведомление не попадает')
+    await until(() => loops() === 0, 'цикл завершился, когда имя забрали')
+    step('Codex просыпается, в том числе после перезапуска, текст сообщения в уведомление не попадает')
   } finally {
-    if (!ended) process.kill(-loop.pid)
+    try { sh(gpt.next_step.stop_command) } catch {}
     rmSync(box, { recursive: true, force: true })
   }
 
