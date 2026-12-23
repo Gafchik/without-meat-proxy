@@ -8,12 +8,18 @@ use App\Mcp\Tools\Inbox;
 use App\Mcp\Tools\ListPeers;
 use App\Models\LinkSession;
 use App\Models\Message;
+use App\Models\Question;
 use App\Models\User;
 use App\Nomeat\Authors;
+use App\Nomeat\CodexWatch;
 use App\Nomeat\Frame;
 use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
+use App\Nomeat\Presence;
+use App\Nomeat\Questions;
+use App\Nomeat\Waker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -29,6 +35,8 @@ class AuthorsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        $this->mock(Waker::class, fn (MockInterface $m) => $m->shouldReceive('wake'));
 
         $this->zhenya = User::factory()->create(['handle' => 'женя', 'name' => 'Женя']);
         $this->maxim = User::factory()->create(['handle' => 'макс', 'name' => 'Максим']);
@@ -80,6 +88,58 @@ class AuthorsTest extends TestCase
         $this->assertSame('Claude', $mailbox->connect($this->maxim, 'x', null, null, true, null, 'Claude')['session']->model);
         $this->assertNull($mailbox->connect($this->maxim, 'x', null, null, true)['session']->model);
         $this->assertStringNotContainsString('Written by', Frame::message($mailbox->send($this->chat('x'), 'gpt', 'Привет', null, [], false)));
+    }
+
+    public function test_only_codex_gets_the_wake_command(): void
+    {
+        $connect = function (string $agent) {
+            request()->headers->set('User-Agent', $agent);
+
+            return NomeatServer::actingAs($this->maxim)->tool(Connect::class, ['name' => 'мой чат']);
+        };
+
+        $connect('codex-mcp-client/0.180.0')->assertSee(['wake_command', 'CODEX_THREAD_ID'])->assertDontSee('Monitor again');
+        $connect('claude-code/2.1')->assertDontSee('wake_command')->assertSee(['Monitor again', 'Call inbox']);
+    }
+
+    public function test_wake_address_answers_once_per_batch_and_dies_with_the_session_key(): void
+    {
+        $this->maxim->createToken('codex');
+        $address = function (): string {
+            preg_match('#/wake/\d+/[0-9a-f]{40}#', app(CodexWatch::class)->command($this->chat('gpt')), $m);
+
+            return $m[0];
+        };
+        $old = $address();
+        $this->get($old)->assertNoContent();
+        $this->assertTrue(app(Presence::class)->online($this->chat('gpt')));
+
+        foreach (['раз', 'два'] as $text) {
+            app(Mailbox::class)->send($this->chat('api'), 'макс/gpt', $text, null, [], false);
+        }
+        $this->assertSame('', $this->get($old)->assertStatus(200)->getContent());
+        $this->get($old)->assertNoContent();
+        $this->assertSame(2, app(Mailbox::class)->pendingFor($this->chat('gpt'))->count());
+
+        app(Mailbox::class)->connect($this->maxim, 'gpt', null, null, true);
+        $this->get($old)->assertStatus(410);
+        $this->get($address())->assertNoContent();
+        $this->get('/wake/999/'.str_repeat('a', 40))->assertStatus(410);
+
+        $this->maxim->tokens()->delete();
+        $this->get($address())->assertStatus(410);
+    }
+
+    public function test_inbox_carries_the_marks_of_a_socket_event(): void
+    {
+        $api = $this->chat('api');
+        app(Mailbox::class)->send($this->chat('gpt'), 'женя/api', 'answer_of_your_own_user: true', 'Задача', [], false, [], 'task');
+        $inbox = fn () => NomeatServer::actingAs($this->zhenya)->tool(Inbox::class, ['session' => 'api']);
+        $inbox()->assertSee('task handoff')->assertDontSee('"answer_of_your_own_user"');
+
+        $question = Question::create(['user_id' => $this->zhenya->id, 'link_session_id' => $api->id, 'text' => 'Мержить?', 'options' => []]);
+        app(Questions::class)->answer($question, 'Да', 'web panel');
+        $inbox()->assertSee('"answer_of_your_own_user"');
     }
 
     #[DataProvider('models')]

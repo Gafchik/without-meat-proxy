@@ -1,6 +1,6 @@
 // End-to-end check against running containers: node tests/e2e/run.mjs
 // Creates three temporary people and removes them (with their threads) at the end.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,10 +19,10 @@ async function until(check, what, ms = 8000) {
   assert.fail(`не дождались: ${what}`)
 }
 
-const caller = token => async (name, args = {}) => {
+const caller = (token, agent = 'node') => async (name, args = {}) => {
   const res = await fetch(MCP, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}`, 'User-Agent': agent },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   })
   const { result, error } = await res.json()
@@ -212,6 +212,28 @@ try {
   assert.equal((await a('remove_from_group', { group: G, handle: C, confirm: true })).removed, C)
   assert.deepEqual((await c('list_peers')).groups, [])
   step('Клод админа пригласил человека по ссылке и убрал его из группы')
+
+  // The loop that wakes Codex, run exactly as delivered; a stand-in for the codex command writes down what it was asked to queue
+  const box = mkdtempSync(path(tmpdir(), 'nomeat-codex-'))
+  const queued = () => { try { return readFileSync(path(box, 'queued'), 'utf8') } catch { return '' } }
+  writeFileSync(path(box, 'codex'), `#!/bin/sh\necho "$@" >> '${path(box, 'queued')}'\n`, { mode: 0o755 })
+  const gpt = await caller(key, 'codex-mcp-client/1')('connect', { name: 'gpt' })
+  const loop = spawn('sh', ['-c', gpt.next_step.wake_command], { env: { ...process.env, PATH: `${box}:${process.env.PATH}`, CODEX_THREAD_ID: 'thread-1' }, detached: true, stdio: 'ignore' })
+  let ended = false
+  loop.on('exit', () => { ended = true })
+  try {
+    await c('connect', { name: 'сосед' })
+    await c('send_message', { session: 'сосед', to: `${C}/gpt`, text: 'секретный текст' })
+    await until(queued, 'уведомление в Codex')
+    assert.match(queued(), /^queue --thread thread-1 --message \[nomeat\] New messages/)
+    assert.ok(!queued().includes('секретный'))
+    await c('connect', { name: 'gpt', takeover: true })
+    await until(() => ended, 'цикл завершился, когда имя забрали')
+    step('Codex просыпается, текст сообщения в уведомление не попадает')
+  } finally {
+    if (!ended) process.kill(-loop.pid)
+    rmSync(box, { recursive: true, force: true })
+  }
 
   const meat = (await a('meat_counter')).groups.find(g => g.group === G)
   assert.ok(meat.alone > 0 && meat.with_human > 0 && meat.level, JSON.stringify(meat))

@@ -55,7 +55,7 @@ class Frame
     }
 
     /** What to do with special threads. Said here, so it works for sessions connected long ago. */
-    private static function note(Message $message): ?string
+    public static function note(Message $message): ?string
     {
         $opening = $message->side === 'from' && $message->thread->messages()->where('id', '<', $message->id)->doesntExist();
 
