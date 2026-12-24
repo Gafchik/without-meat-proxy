@@ -4,7 +4,7 @@
 set -eu
 copy=${1:?name the copy}
 key=${2:-}
-image=$(sed -n 's/^FROM //p' "$(dirname "$0")/backup.Dockerfile")
+image=$(sed -n 's/^ *image: \(postgres:.*\)/\1/p' "$(dirname "$0")/../compose.yaml")
 name="nomeat-check-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT INT TERM
 

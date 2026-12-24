@@ -1,3 +1,4 @@
+# What main.yml does not look at. It has the tests and the deploy
 name: checks
 
 on:
@@ -16,26 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
+  plugin:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
-        with:
-          php-version: '8.5'
-          extensions: gd, intl, pcntl, pdo_sqlite, zip
-          coverage: none
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 24 }
-      - run: cp .env.example .env
-      - run: composer install --no-interaction --prefer-dist
-      - run: php artisan key:generate
-      - run: npm ci --ignore-scripts --no-fund
-      - run: npm run build
-      - run: vendor/bin/pint --test
-      - run: php artisan test
       - run: sh tests/plugin/run.sh
 
   packages:
@@ -69,8 +56,9 @@ jobs:
         with: { node-version: 24 }
       - run: sh tests/e2e/env.sh > .env
       - run: docker build -q -f docker/Dockerfile -t nomeat-app:server .
-      - run: docker build -q -f docker/backup.Dockerfile -t nomeat-backup:server .
-      - run: docker compose up -d --no-build --wait
+      - run: docker compose up -d --no-build
+      - run: timeout 60 sh -c 'until docker compose ps socket | grep -q healthy; do sleep 1; done'
+      - run: timeout 60 sh -c 'until ls backups/*.dump; do sleep 1; done'
       - run: node tests/e2e/run.mjs
       - if: failure()
         run: docker compose logs --tail 100

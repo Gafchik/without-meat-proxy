@@ -169,29 +169,19 @@ class DataTest extends TestCase
 
     public function test_photos_lose_what_nobody_sees(): void
     {
-        $canvas = imagecreatetruecolor(40, 30);
-        imagefilledrectangle($canvas, 5, 5, 20, 20, imagecolorallocate($canvas, 200, 30, 60));
-        $make = function (string $format) use ($canvas): string {
-            ob_start();
-            "image{$format}"($canvas);
-
-            return (string) ob_get_clean();
-        };
+        // 40 by 30 pixels, without anything extra
+        $clean = ['photo.jpg' => base64_decode('/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAeACgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDkbeBrhyiEAgZ5qf8Asyb+9H+Z/wAKNL/4+G/3D/MVq1DbTO+hQhOF2Y1xZyW6B3KkE44NV61dU/491/3x/I1lVSd0c9eChOyCiiimYFiynW3lLuCQVxxV3+04f7sn5D/Gsqik0mbwrzgrIu3t5HcRBEDAhs8iqVFFCVjOc3N3YUUUUyD/2Q=='), 'photo.png' => base64_decode('iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAIAAADRv8uKAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAOklEQVRIx2NgGAWjgEaAEY1/Qs6GJP0Wj46QZzHTQPl41OJRi0ctHrV41OJRiwefxaNgFIyCUUA2AADzegMg3QSmigAAAABJRU5ErkJggg==')];
         $exif = "Exif\0\0GPS-59.93-30.33-PHONE";
-        $jpeg = $make('jpeg');
-        $jpeg = "\xFF\xD8\xFF\xE1".pack('n', strlen($exif) + 2).$exif."\xFF\xFE".pack('n', 12).'GPS-REMARK'.substr($jpeg, 2).'GPS-TAIL';
-        $png = $make('png');
+        $jpeg = "\xFF\xD8\xFF\xE1".pack('n', strlen($exif) + 2).$exif."\xFF\xFE".pack('n', 12).'GPS-REMARK'.substr($clean['photo.jpg'], 2).'GPS-TAIL';
+        $png = $clean['photo.png'];
         $chunk = fn (string $type, string $data) => pack('N', strlen($data)).$type.$data.pack('N', crc32($type.$data));
         $png = substr($png, 0, 33).$chunk('tEXt', 'Comment'."\0".'GPS-TEXT').$chunk('eXIf', 'GPS-EXIF').substr($png, 33).'GPS-TAIL';
 
-        $clean = ['photo.jpg' => $make('jpeg'), 'photo.png' => $make('png')];
-
         foreach (['photo.jpg' => $jpeg, 'photo.png' => $png] as $name => $bytes) {
             $kept = (string) app(Files::class)->disk()->get($this->upload($name, $bytes)->path());
-            $this->assertStringNotContainsString('GPS', $kept, $name);
-            [$before, $after] = [imagecreatefromstring($clean[$name]), imagecreatefromstring($kept)];
-            $this->assertSame([40, 30], [imagesx($after), imagesy($after)]);
-            $this->assertSame(imagecolorat($before, 10, 10), imagecolorat($after, 10, 10));
+            $this->assertStringContainsString('GPS', $bytes);
+            $this->assertSame(bin2hex($clean[$name]), bin2hex($kept), $name);
+            $this->assertSame([40, 30], array_slice(getimagesizefromstring($kept), 0, 2));
         }
 
         // What is not a sound picture stays as it was
@@ -204,7 +194,7 @@ class DataTest extends TestCase
     {
         $file = $this->upload('a.txt', 'x');
         $mailbox = app(Mailbox::class);
-        $old = $mailbox->send($this->chat, 'bob', 'старое', null, [], false, [$file->id])->thread;
+        $old = $mailbox->send($this->chat, 'bob', 'старое', null, [], false, [$file->id], filesApproved: true)->thread;
         $alive = $mailbox->send($this->chat, 'bob', 'живое', null, [], false)->thread;
 
         $this->travel(40)->days();
@@ -221,7 +211,7 @@ class DataTest extends TestCase
     public function test_a_deleted_account_leaves_nothing_behind(): void
     {
         $file = $this->upload('a.txt', 'x');
-        app(Mailbox::class)->send($this->chat, 'bob', 'моё личное', null, [], false, [$file->id]);
+        app(Mailbox::class)->send($this->chat, 'bob', 'моё личное', null, [], false, [$file->id], filesApproved: true);
         $key = app(Keys::class)->issue($this->ann, 'laptop');
 
         $this->actingAs($this->ann)->delete('/security/account', ['current_password' => 'wrong', 'handle' => 'ann'])->assertSessionHasErrors();

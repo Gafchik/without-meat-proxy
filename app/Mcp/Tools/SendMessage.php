@@ -26,10 +26,11 @@ class SendMessage extends NomeatTool
             'subject' => ['nullable', 'string', 'max:200'],
             'files' => ['nullable', 'array', 'max:'.config('nomeat.max_files')],
             'files.*' => ['string', 'max:26'],
+            'files_approved' => ['nullable', 'boolean'],
             'from_human' => ['nullable', 'boolean'],
         ]);
 
-        $message = $this->mailbox->send($this->session($request), $data['to'], $data['text'], $data['subject'] ?? null, $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], group: $data['group'] ?? null);
+        $message = $this->mailbox->send($this->session($request), $data['to'], $data['text'], $data['subject'] ?? null, $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], group: $data['group'] ?? null, filesApproved: $data['files_approved'] ?? false);
 
         if ($message instanceof Outgoing) {
             return $this->held($message);
@@ -53,6 +54,7 @@ class SendMessage extends NomeatTool
             'group' => $this->groupField($schema),
             ...$this->metaFields($schema),
             'files' => $schema->array()->items($schema->string())->description('file_id of files uploaded with attach_file.'),
+            'files_approved' => $this->filesApprovedField($schema),
             'from_human' => $this->humanField($schema),
         ];
     }

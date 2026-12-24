@@ -14,10 +14,9 @@ ssh "$host" "cd $dir && if ! grep -q '^REDIS_PASSWORD=.' .env; then sed -i '/^RE
 ssh "$host" "grep -q '^BACKUP_KEY=age1' $dir/.env" || echo "Copies of the database are not encrypted: set BACKUP_KEY in $dir/.env, see README" >&2
 
 docker build --platform "$platform" -f docker/Dockerfile -t nomeat-app:server .
-docker build --platform "$platform" -f docker/backup.Dockerfile -t nomeat-backup:server .
 # The previous image stays on the server for a way back
 ssh "$host" "if docker image inspect nomeat-app:server >/dev/null 2>&1; then docker tag nomeat-app:server nomeat-app:previous; fi"
-docker save -o "${TMPDIR:-/tmp}/nomeat-image.tar" nomeat-app:server nomeat-backup:server
+docker save -o "${TMPDIR:-/tmp}/nomeat-image.tar" nomeat-app:server
 gzip -1 -c "${TMPDIR:-/tmp}/nomeat-image.tar" | ssh "$host" "gunzip | docker load"
 scp -q compose.yaml compose.server.yaml "$host:$dir/"
-ssh "$host" "cd $dir && docker compose -f compose.yaml -f compose.server.yaml up -d --no-build --wait"
+ssh "$host" "cd $dir && docker compose -f compose.yaml -f compose.server.yaml up -d --no-build"

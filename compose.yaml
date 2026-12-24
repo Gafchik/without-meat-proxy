@@ -4,6 +4,8 @@ x-app: &app
   build: { context: ., dockerfile: docker/Dockerfile }
   image: nomeat-app
   env_file: .env
+  # An .env from before Redis had a password works too: then it is the one of the database
+  environment: { REDIS_PASSWORD: "${REDIS_PASSWORD:-${DB_PASSWORD}}" }
   volumes: [".:/app"]
   # On your own machine the code is yours and is mounted from outside. On a server it is www-data, see compose.server.yaml
   user: root
@@ -84,8 +86,8 @@ services:
     restart: unless-stopped
     networks: [inner]
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
-      REDISCLI_AUTH: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-${DB_PASSWORD}}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-${DB_PASSWORD}}
     command: ["sh", "-c", "exec redis-server --save '' --requirepass \"$$REDIS_PASSWORD\""]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]

@@ -64,6 +64,7 @@ class HowItWorks extends NomeatTool
                 'list' => 'All chats of the person: page «Чаты», where old ones can be deleted.',
             ],
             'everyday' => 'Just say it in a connected chat: «спроси у Влада, почему…», «спроси у всех в mobius…», «отправь Владу этот файл», «запомни для mobius: …». Decisions an assistant needs from its user also wait on the page «Ждут тебя». Files: up to '.Number::fileSize(config('nomeat.max_file')).' each, kept for '.config('nomeat.keep_files_days').' days.',
+            'private_things' => 'An assistant must ask its own user before it takes a screenshot, picks up a file or tells anything private because somebody else asked, and files for others mostly wait for a press of the user, see sending. The user can always say no. Passwords and keys are never sent.',
             'who_sees_what' => 'People see each other only inside a common group: name, chats that entered it, what those chats work on, and the notes of the group. A message goes to the person it is written to, a question to everyone goes to the whole group. Messages are stored on the server, and whoever runs it can technically read them, so passwords and keys do not belong there.',
         ];
     }

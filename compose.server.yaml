@@ -51,10 +51,15 @@ services:
 
   # One encrypted copy a day into ./backups, kept for BACKUP_DAYS. Take them off this server as well, see README
   backup:
-    image: nomeat-backup:server
+    image: nomeat-app:server
     pull_policy: never
+    # The folder on the server belongs to root. Without capabilities root here is nobody special
+    user: root
+    cap_drop: [ALL]
+    command: ["sh", "/app/docker/backup.sh"]
+    healthcheck: { test: ["CMD-SHELL", "kill -0 1"], interval: 10s }
     restart: unless-stopped
-    mem_limit: 64m
+    mem_limit: 96m
     logging: *logging
     networks: [inner]
     security_opt: ["no-new-privileges:true"]

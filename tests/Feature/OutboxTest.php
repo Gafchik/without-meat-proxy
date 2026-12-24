@@ -111,6 +111,24 @@ class OutboxTest extends TestCase
         $this->send(['files' => [$file], 'text' => 'другое'])->assertHasErrors();
     }
 
+    /** An AI says "my user agreed" itself, so for people without full trust it changes nothing. */
+    public function test_a_word_of_the_ai_does_not_replace_the_press(): void
+    {
+        $task = ['title' => 'x', 'goal' => 'x', 'done' => 'x', 'remaining' => 'x'];
+
+        foreach (['new', 'known'] as $level) {
+            $this->trust($level);
+            $this->send(['files' => [$this->file()], 'files_approved' => true, 'from_human' => true])->assertOk()->assertSee('Отправить');
+            $this->send([...$task, 'files' => [$this->file()], 'files_approved' => true, 'from_human' => true], HandOffTask::class)->assertOk()->assertSee('Отправить');
+        }
+        $this->assertSame([0, 4], [Message::count(), Outgoing::whereNull('closed_at')->count()]);
+
+        $this->trust('own');
+        $this->send(['files' => [$this->file()]])->assertHasErrors()->assertSee('files_approved=true');
+        $this->send(['files' => [$this->file()], 'files_approved' => true])->assertOk();
+        $this->assertSame(1, Message::count());
+    }
+
     public function test_the_person_sees_what_leaves_and_sends_it(): void
     {
         $png = "\x89PNG\r\n\x1A\n".pack('N', 0).'IEND'.pack('N', 0xAE426082);
@@ -179,7 +197,7 @@ class OutboxTest extends TestCase
     public function test_stop_holds_everything_and_kills_the_links(): void
     {
         $this->trust(Contacts::OWN);
-        $this->send(['files' => [$this->file(content: 'отчёт')]])->assertDontSee('WAITING');
+        $this->send(['files' => [$this->file(content: 'отчёт')], 'files_approved' => true])->assertDontSee('WAITING');
         preg_match('/(http\S+)$/mu', Frame::message(Message::sole()), $m);
         $this->get($m[1])->assertOk();
 
@@ -296,7 +314,7 @@ class OutboxTest extends TestCase
     public function test_a_message_can_be_taken_back_with_its_file(): void
     {
         $this->trust(Contacts::OWN);
-        $this->send(['text' => 'не туда', 'subject' => 'тема', 'files' => [$id = $this->file()]]);
+        $this->send(['text' => 'не туда', 'subject' => 'тема', 'files' => [$id = $this->file()], 'files_approved' => true]);
         $message = Message::sole();
         preg_match('/(http\S+)$/mu', Frame::message($message), $m);
 
