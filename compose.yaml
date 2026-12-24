@@ -13,6 +13,11 @@ x-app: &app
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
 
+# Nothing to ask here. Switched off, it breaks "up --wait" in some versions of Compose
+x-running: &running
+  test: ["CMD-SHELL", "kill -0 1"]
+  interval: 10s
+
 services:
   app:
     <<: *app
@@ -28,14 +33,18 @@ services:
     <<: *app
     command: php artisan nomeat:socket
     ports: ["127.0.0.1:8091:8091"]
-    healthcheck: { disable: true }
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 8091) ? 0 : 1);"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
       app: { condition: service_healthy }
 
   scheduler:
     <<: *app
     command: php artisan schedule:work
-    healthcheck: { disable: true }
+    healthcheck: *running
     depends_on:
       app: { condition: service_healthy }
 
@@ -44,7 +53,7 @@ services:
     <<: *app
     profiles: [telegram]
     command: php artisan nomeat:telegram
-    healthcheck: { disable: true }
+    healthcheck: *running
     depends_on:
       app: { condition: service_healthy }
 
