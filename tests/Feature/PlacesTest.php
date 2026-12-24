@@ -44,7 +44,7 @@ class PlacesTest extends TestCase
         auth()->forgetGuards();
 
         return $this->withServerVariables(['REMOTE_ADDR' => $ip])->withToken($this->token)
-            ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => $args]], ['User-Agent' => $agent, 'Accept' => 'application/json, text/event-stream'])
+            ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => $args]], ['User-Agent' => $agent, 'Accept' => 'application/json'])
             ->assertOk()->json('result.content.0.text');
     }
 

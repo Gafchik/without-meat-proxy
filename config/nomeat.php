@@ -121,6 +121,9 @@ return [
     'download_minutes' => 60,
     'keep_files_days' => 14,
 
+    // How many open chats hear about an update of nomeat at a time: see Updates
+    'updates_per_minute' => 10,
+
     // Files of a task that is not finished yet stay longer: see Fridge
     'keep_task_files_days' => 90,
 

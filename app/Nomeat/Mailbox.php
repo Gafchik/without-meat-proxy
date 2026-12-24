@@ -390,7 +390,7 @@ class Mailbox
 
         $waiting = fn () => Message::where('recipient_user_id', $session->user_id)->whereNull('acked_at')
             ->where(fn (Builder $q) => $q->whereNull('recipient_session_id')->when($dispatcher, fn (Builder $q) => $q->orWhere('recipient_session_id', $dispatcher->id)))
-            ->whereHas('thread', fn (Builder $q) => $q->whereNotIn('kind', ['poll', 'answer']));
+            ->whereHas('thread', fn (Builder $q) => $q->whereNotIn('kind', ['poll', 'answer', 'update']));
 
         if ($waiting()->doesntExist()) {
             return;
@@ -592,7 +592,7 @@ class Mailbox
             throw new NomeatException('This is an answer from your own user. Nothing to reply here: continue in this chat and call ack.');
         }
 
-        if ($thread->kind === 'notice') {
+        if (in_array($thread->kind, ['notice', 'update'], true)) {
             throw new NomeatException('This is a notice of the server, there is nobody to reply to. Tell your user and call ack.');
         }
 
@@ -816,7 +816,7 @@ class Mailbox
             $id = $dispatcher->user_id;
             // Never both sides of one thread, or it would talk to itself
             Thread::where('to_user_id', $id)->whereNull('to_session_id')->where(fn (Builder $q) => $q->whereNull('from_session_id')->orWhere('from_session_id', '!=', $dispatcher->id))->update(['to_session_id' => $dispatcher->id]);
-            Thread::where('from_user_id', $id)->whereNotIn('kind', ['poll', 'answer', 'notice'])->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
+            Thread::where('from_user_id', $id)->whereNotIn('kind', ['poll', 'answer', 'notice', 'update'])->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
             Message::where('recipient_user_id', $id)->whereNull('recipient_session_id')->update(['recipient_session_id' => $dispatcher->id]);
         });
     }

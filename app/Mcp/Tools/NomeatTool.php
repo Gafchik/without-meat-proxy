@@ -21,6 +21,8 @@ use App\Nomeat\Outbox;
 use App\Nomeat\Places;
 use App\Nomeat\Presence;
 use App\Nomeat\Repeats;
+use App\Nomeat\Updates;
+use Generator;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -44,7 +46,19 @@ abstract class NomeatTool extends Tool
     /** @return array<string, mixed> */
     abstract protected function run(Request $request, User $user): array;
 
-    public function handle(Request $request): Response
+    /** @return Response|Generator<Response> */
+    public function handle(Request $request): Response|Generator
+    {
+        $response = $this->respond($request);
+
+        // The program goes and reads the list of tools again, without a new connection
+        return app(Updates::class)->outdated(request(), $this->caller($request)) ? (function () use ($response) {
+            yield Response::notification(Updates::SIGNAL);
+            yield $response;
+        })() : $response;
+    }
+
+    private function respond(Request $request): Response
     {
         try {
             return Response::json($this->withReminder($request, $this->result($request)));
@@ -257,9 +271,9 @@ abstract class NomeatTool extends Tool
             'sent_at' => $message->created_at->toIso8601String(),
             // Everything somebody else wrote is in here and nowhere else, each line quoted
             match ($message->thread->kind) {
-                'answer' => 'answer_of_your_own_user', 'notice' => 'about_whom', default => 'data_from_sender'
+                'answer' => 'answer_of_your_own_user', 'notice' => 'about_whom', 'update' => 'what_changed', default => 'data_from_sender'
             } => $message->recalled_at !== null ? 'The sender took this message back.' : array_filter([
-                'read_as' => in_array($message->thread->kind, ['answer', 'notice'], true) ? null : self::DATA,
+                'read_as' => in_array($message->thread->kind, ['answer', 'notice', 'update'], true) ? null : self::DATA,
                 'text' => $this->quote($message->body),
                 ...array_map(fn ($value) => $this->quote((string) $value), $message->meta ?? []),
                 'files' => app(Files::class)->describe($message, request()->user() ?? User::find($message->recipient_user_id)) ?: null,
@@ -278,7 +292,7 @@ abstract class NomeatTool extends Tool
     {
         return match (true) {
             $this->isAnswer($message) => 'your own user, signed in',
-            $message->thread->kind === 'notice' => 'the server',
+            in_array($message->thread->kind, ['notice', 'update'], true) => 'the server',
             $message->thread->kind === 'poll' => 'the server, with what others answered to your question to everyone',
             $message->sender_user_id === $message->recipient_user_id => 'another session of your user',
             default => 'an AI of a person',

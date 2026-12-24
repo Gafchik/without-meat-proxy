@@ -26,7 +26,9 @@ const caller = (token, agent = 'node') => async (name, args = {}) => {
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', Authorization: `Bearer ${token}`, 'User-Agent': agent },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   })
-  const { result, error } = await res.json()
+  // A stream begins with the signal to read the list of tools again, the response is the last line
+  const body = await res.text()
+  const { result, error } = JSON.parse(res.headers.get('content-type').includes('event-stream') ? body.trim().split('\n').at(-1).slice(6) : body)
   assert.ok(result, `${name}: ${res.status} ${JSON.stringify(error)}`)
   const text = result.content[0].text
   return result.isError ? { error: text } : JSON.parse(text)

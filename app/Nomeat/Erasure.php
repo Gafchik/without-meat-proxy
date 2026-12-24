@@ -27,7 +27,7 @@ class Erasure
     {
         $message = Message::withHeld()->with('thread')->where('sender_user_id', $user->id)->whereNull('recalled_at')->find($messageId);
 
-        if ($message === null || in_array($message->thread->kind, ['poll', 'answer', 'notice'], true)) {
+        if ($message === null || in_array($message->thread->kind, ['poll', 'answer', 'notice', 'update'], true)) {
             throw new NomeatException("There is no message #{$messageId} from your user that can be taken back.");
         }
 

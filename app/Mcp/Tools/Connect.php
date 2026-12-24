@@ -11,6 +11,7 @@ use App\Nomeat\Groups;
 use App\Nomeat\Keys;
 use App\Nomeat\Listening;
 use App\Nomeat\Notes;
+use App\Nomeat\Updates;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Cache;
 use Laravel\Mcp\Request;
@@ -48,6 +49,7 @@ class Connect extends NomeatTool
         );
         $session = $result['session'];
         app(Chats::class)->connected($session);
+        app(Updates::class)->connected($session);
         $listening = app(Listening::class);
         $listening->notePlugin($session, $data['plugin'] ?? false);
         $program = $listening->program($session);

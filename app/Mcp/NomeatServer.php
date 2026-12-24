@@ -26,6 +26,11 @@ class NomeatServer extends Server
 
     public int $defaultPaginationLength = 100;
 
+    /** See Updates: programs follow the signal only if it was announced here. */
+    protected array $capabilities = [
+        self::CAPABILITY_TOOLS => ['listChanged' => true],
+    ];
+
     protected array $tools = [
         Tools\Connect::class,
         Tools\HowItWorks::class,

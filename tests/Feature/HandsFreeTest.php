@@ -170,7 +170,7 @@ class HandsFreeTest extends TestCase
         $second = app(Groups::class)->create($this->vlad, 'work', null, true);
         $fun = $this->vlad->groups()->where('name', 'fun')->sole();
         $token = app(Keys::class)->issue($this->vlad, 'ноутбук', [$fun->id]);
-        $call = fn (string $tool, array $args) => $this->withToken($token)->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => $args]], ['User-Agent' => 'claude-code/3.1', 'Accept' => 'application/json, text/event-stream'])->json('result.content.0.text');
+        $call = fn (string $tool, array $args) => $this->withToken($token)->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => $args]], ['User-Agent' => 'claude-code/3.1', 'Accept' => 'application/json'])->json('result.content.0.text');
         $this->assertStringContainsString('"joined"', $call('join_group', ['session' => 'v', 'group' => 'work']));
         $this->assertSame([$fun->id, $second->id], Key::sole()->group_ids);
         $this->assertTrue(app(Groups::class)->contains($second, LinkSession::firstWhere('name', 'v')));
@@ -192,7 +192,7 @@ class HandsFreeTest extends TestCase
         $ask = function (string $ip) use ($token): string {
             auth()->forgetGuards();
 
-            return $this->withServerVariables(['REMOTE_ADDR' => $ip])->withToken($token)->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'inbox', 'arguments' => ['session' => 'v']]], ['User-Agent' => 'claude-code/3.1', 'Accept' => 'application/json, text/event-stream'])->json('result.content.0.text') ?? '';
+            return $this->withServerVariables(['REMOTE_ADDR' => $ip])->withToken($token)->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'inbox', 'arguments' => ['session' => 'v']]], ['User-Agent' => 'claude-code/3.1', 'Accept' => 'application/json'])->json('result.content.0.text') ?? '';
         };
 
         $ask('203.0.113.5');
