@@ -267,7 +267,7 @@ class Outbox
         $session = $outgoing->session;
 
         return match ($outgoing->kind) {
-            'message' => $mailbox->send($session, $call['to'], $call['body'], $call['subject'], $call['meta'], $call['from_human'], $call['files'], $call['kind'], $outgoing->group?->name, approved: true),
+            'message' => $mailbox->send($session, $call['to'], $call['body'], $call['subject'], $call['meta'], $call['from_human'], $call['files'], $call['kind'], $outgoing->group?->name, approved: true, later: $call['later'] ?? false),
             'reply' => $mailbox->reply($session, $outgoing->thread_id ?? 0, $call['body'], $call['meta'], $call['status'], $call['from_human'], $call['files'], approved: true),
             'poll' => $mailbox->ask($session, $call['body'], $call['subject'], $call['meta'], true, $call['minutes'], $call['from_human'], $outgoing->group?->name, approved: true),
             'enter' => $this->enter($outgoing),

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Nomeat\Authors;
 use App\Nomeat\Chats;
 use App\Nomeat\Files;
+use App\Nomeat\Fridge;
 use App\Nomeat\Groups;
 use App\Nomeat\Keys;
 use App\Nomeat\Listening;
@@ -91,7 +92,10 @@ abstract class NomeatTool extends Tool
         $session = $this->caller($request);
         $reminder = $session ? app(Listening::class)->reminder($session) : null;
 
-        return $reminder ? ['not_listening' => $reminder, ...$result] : $result;
+        // Inbox and ack are called when a message woke the chat, and its user may not be there
+        $fridge = $session && ! in_array(static::class, [Inbox::class, Ack::class, ListTasks::class, TakeTask::class], true) ? app(Fridge::class)->reminder($session) : null;
+
+        return [...($reminder ? ['not_listening' => $reminder] : []), ...$result, ...($fridge ? ['fridge_reminder' => $fridge] : [])];
     }
 
     private function caller(Request $request): ?LinkSession

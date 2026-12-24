@@ -35,7 +35,8 @@ class Erasure
             $this->files->erase(Attachment::where('message_id', $message->id));
 
             if ($message->side === 'from' && $message->thread->allMessages()->min('id') === $message->id) {
-                $message->thread->update(['subject' => null]);
+                // Without its text there is nothing left to do in a task
+                $message->thread->update(['subject' => null, ...($message->thread->kind === 'task' ? ['status' => 'closed', 'waiting_user_id' => null] : [])]);
             }
 
             $message->update(['body' => '', 'meta' => null, 'recalled_at' => now(), 'acked_at' => $message->acked_at ?? now()]);
@@ -51,6 +52,7 @@ class Erasure
         return Group::whereNotNull('keep_days')->get()->sum(function (Group $group): int {
             $before = now()->subDays($group->keep_days);
             $old = Thread::where('group_id', $group->id)->where('created_at', '<', $before)
+                ->whereNotIn('id', Fridge::unfinished()->select('id'))
                 ->whereDoesntHave('allMessages', fn (Builder $q) => $q->where('created_at', '>=', $before));
 
             return $this->threads($old);

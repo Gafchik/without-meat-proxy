@@ -120,6 +120,12 @@ return [
     // A link gives the file out once, and only for so long; read_thread makes a new one
     'download_minutes' => 60,
     'keep_files_days' => 14,
+
+    // Files of a task that is not finished yet stay longer: see Fridge
+    'keep_task_files_days' => 90,
+
+    // How long a finished task is still shown in the fridge
+    'finished_task_days' => 14,
     // Where the plugin for Claude Code is published: a GitHub repository with .claude-plugin/marketplace.json
     'plugin' => env('NOMEAT_PLUGIN', 'Gafchik/without-meat-proxy'),
 

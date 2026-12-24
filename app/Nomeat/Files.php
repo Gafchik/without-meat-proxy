@@ -218,7 +218,10 @@ class Files
     public function purge(): int
     {
         $old = Attachment::whereNull('purged_at')->where(fn ($q) => $q
-            ->where('created_at', '<', now()->subDays(config('nomeat.keep_files_days')))
+            // A task may wait for long, and it is of no use without its files. But not for ever: the room is shared by all
+            ->where('created_at', '<', now()->subDays(config('nomeat.keep_task_files_days')))
+            ->orWhere(fn ($q) => $q->where('created_at', '<', now()->subDays(config('nomeat.keep_files_days')))
+                ->where(fn ($q) => $q->whereNull('message_id')->orWhereNotIn('message_id', Message::withHeld()->whereIn('thread_id', Fridge::unfinished()->select('id'))->select('id'))))
             // What waits for its user is kept until they decide
             ->orWhere(fn ($q) => $q->whereNull('message_id')->whereNotIn('id', Attachment::whereNotNull('outgoing_id')
                 ->whereIn('outgoing_id', Outgoing::whereNull('closed_at')->select('id'))->select('id'))->where('created_at', '<', now()->subDay())));

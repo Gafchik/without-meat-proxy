@@ -164,6 +164,14 @@ try {
   await until(() => /беру/.test(review.frames.at(-1)), 'задачу взяли')
   step('задача передана и принята')
 
+  const shelved = await a('hand_off_task', { session: 'ревью', to: `${B}`, later: true, ticket: 'E2E-1', title: 'возврат', goal: 'вернуть деньги', done: 'бэкенд', remaining: 'кнопка' })
+  await until(() => /do not ask whether to take it/.test(duty.frames.at(-1)), 'задача в холодильнике')
+  assert.equal((await b('list_tasks', { session: 'дежурный' })).for_your_user.find(t => t.thread_id === shelved.thread_id).state, 'in the fridge, nobody has started it')
+  const taken = await b('take_task', { session: 'дежурный', thread_id: shelved.thread_id })
+  assert.match(JSON.stringify(taken.messages), /бэкенд/)
+  assert.match((await a('list_tasks', { session: 'ревью' })).from_your_user.find(t => t.thread_id === shelved.thread_id).state, /^taken/)
+  step('задача полежала в холодильнике, её взяли')
+
   // Only own sessions: asking all people would write to the real users of this server
   const web = await join(b, 'web')
   const asked = await b('ask_everyone', { session: 'web', question: 'падает?', audience: 'my_sessions' })

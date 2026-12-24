@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Panel\AuthController;
 use App\Http\Controllers\Panel\ConnectController;
+use App\Http\Controllers\Panel\FridgeController;
 use App\Http\Controllers\Panel\GroupController;
 use App\Http\Controllers\Panel\PersonController;
 use App\Http\Controllers\Panel\QuestionController;
@@ -64,6 +65,9 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::delete('/messages/{id}', [QuestionController::class, 'recall']);
     Route::post('/telegram', [QuestionController::class, 'connectTelegram']);
     Route::delete('/telegram', [QuestionController::class, 'disconnectTelegram']);
+
+    Route::get('/fridge', [FridgeController::class, 'index']);
+    Route::delete('/fridge/{id}', [FridgeController::class, 'destroy']);
 
     Route::get('/sessions', [SessionController::class, 'index']);
     Route::delete('/sessions/{id}', [SessionController::class, 'destroy']);

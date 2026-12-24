@@ -98,7 +98,7 @@ class Mailbox
         return $session->setRelation('user', $user);
     }
 
-    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = [], string $kind = 'message', ?string $group = null, bool $approved = false, bool $filesApproved = false): Message|Outgoing
+    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = [], string $kind = 'message', ?string $group = null, bool $approved = false, bool $filesApproved = false, bool $later = false): Message|Outgoing
     {
         [$user, $session, $via] = $this->resolveAddress($from, $to, $group);
 
@@ -116,17 +116,18 @@ class Mailbox
         $text = implode("\n", [$body, $subject ?? '', ...array_values($meta)]);
 
         if (! $approved && $reasons = $this->outbox->reasons($from, $user, $text, $files)) {
-            $call = ['to' => $session ? $session->label() : $user->handle, 'body' => $body, 'subject' => $subject, 'meta' => $meta, 'files' => $files, 'kind' => $kind, 'from_human' => $fromHuman];
+            $call = ['to' => $session ? $session->label() : $user->handle, 'body' => $body, 'subject' => $subject, 'meta' => $meta, 'files' => $files, 'kind' => $kind, 'from_human' => $fromHuman, 'later' => $later];
 
             return $this->outbox->hold($from, 'message', $call, $reasons, $user, $via);
         }
 
         $this->requireConsent($from, $user, $files, $approved || $filesApproved);
 
-        $message = DB::transaction(function () use ($approved, $from, $user, $session, $via, $body, $subject, $meta, $fromHuman, $files, $kind) {
+        $message = DB::transaction(function () use ($approved, $from, $user, $session, $via, $body, $subject, $meta, $fromHuman, $files, $kind, $later) {
             $thread = Thread::create([
                 'group_id' => $via?->id,
                 'kind' => $kind,
+                'status' => $later ? 'shelved' : 'open',
                 'subject' => $subject,
                 'from_user_id' => $from->user_id,
                 'from_session_id' => $from->id,
@@ -298,7 +299,8 @@ class Mailbox
 
         return DB::transaction(function () use ($session, $threadId, $status) {
             $thread = Thread::lockForUpdate()->findOrFail($threadId);
-            $this->requireSide($thread, $session);
+            // A task outlives the chat that held it, so any chat that sees it may close it or put it back
+            $thread->kind === 'task' || $this->requireSide($thread, $session);
 
             if ($thread->kind === 'poll') {
                 if ($status !== 'closed') {
@@ -778,6 +780,10 @@ class Mailbox
     {
         if ($thread->status === 'waiting_human' && $status !== 'waiting_human' && ! ($decided && $thread->waiting_user_id === $by->user_id)) {
             throw new NomeatException('The thread is waiting for a decision from the person who was asked, and only they can lift the pause. If it is your user, ask them with ask_human and thread_id, and repeat after the answer arrives.');
+        }
+
+        if ($status === 'shelved' && $thread->kind !== 'task') {
+            throw new NomeatException('Only a task can be put aside with status=shelved. To hand one over, use hand_off_task.');
         }
 
         $thread->status = $status;

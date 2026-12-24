@@ -10,7 +10,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['subject', 'status', 'waiting_user_id', 'auto_streak', 'from_user_id', 'from_session_id', 'to_user_id', 'to_session_id', 'kind', 'poll_thread_id', 'closes_at', 'group_id', 'held_at'])]
 class Thread extends Model
 {
-    public const STATUSES = ['open', 'researching', 'waiting_human', 'confirmed', 'not_a_bug', 'fixed', 'accepted', 'declined', 'done', 'closed'];
+    public const STATUSES = ['open', 'researching', 'waiting_human', 'confirmed', 'not_a_bug', 'fixed', 'accepted', 'declined', 'done', 'closed', 'shelved'];
+
+    /** A task with one of these is over. */
+    public const FINISHED = ['done', 'fixed', 'not_a_bug', 'declined', 'closed'];
 
     protected function casts(): array
     {

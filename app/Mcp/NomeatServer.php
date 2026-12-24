@@ -33,6 +33,8 @@ class NomeatServer extends Server
         Tools\Reply::class,
         Tools\AttachFile::class,
         Tools\HandOffTask::class,
+        Tools\ListTasks::class,
+        Tools\TakeTask::class,
         Tools\AskEveryone::class,
         Tools\SearchThreads::class,
         Tools\ClaimWork::class,
