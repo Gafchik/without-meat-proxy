@@ -31,13 +31,14 @@ jobs:
       - name: Prepare
         run: |
           sed "s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 16)/" .env.example > .env
-          docker run --rm -v "$PWD:/app" nomeat-app sh -c "composer install --no-interaction --prefer-dist --no-progress && php artisan key:generate"
+          # The code here belongs to somebody else than the user of the image
+          docker run --rm --user root -v "$PWD:/app" nomeat-app sh -c "composer install --no-interaction --prefer-dist --no-progress && php artisan key:generate"
           npm ci --no-audit --no-fund
           npm run build
       - name: Code style
-        run: docker run --rm -v "$PWD:/app" nomeat-app vendor/bin/pint --test
+        run: docker run --rm --user root -v "$PWD:/app" nomeat-app vendor/bin/pint --test
       - name: Tests
-        run: docker run --rm -v "$PWD:/app" nomeat-app php artisan test
+        run: docker run --rm --user root -v "$PWD:/app" nomeat-app php artisan test
       - name: End-to-end check
         run: |
           # The others start only after app is healthy. --wait would fail on containers without a healthcheck
