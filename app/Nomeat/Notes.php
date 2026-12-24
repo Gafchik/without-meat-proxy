@@ -30,14 +30,14 @@ class Notes
                 throw new NomeatException('The memory of this group is full ('.config('nomeat.max_notes').' notes). Show your user list_notes and ask which ones to forget.');
             }
 
-            $trusted = $group->owner_id === null || $group->owner_id === $author->id;
+            $mine = $group->owner_id === null || $group->owner_id === $author->id;
 
-            if (! $trusted && Note::where('group_id', $group->id)->where('user_id', $author->id)->count() >= config('nomeat.max_notes_member')) {
+            if (! $mine && Note::where('group_id', $group->id)->where('user_id', $author->id)->count() >= config('nomeat.max_notes_member')) {
                 throw new NomeatException('Your user already has '.config('nomeat.max_notes_member').' notes in this group, which is the limit for a member. One of them can be removed with forget.');
             }
 
-            // Every AI of the group is told a note, so its creator has to agree first
-            return Note::create(['group_id' => $group->id, 'user_id' => $author->id, 'text' => $text, 'approved_at' => $trusted ? now() : null]);
+            // Every AI of the group is told a note, so without hands_free its creator has to agree first
+            return Note::create(['group_id' => $group->id, 'user_id' => $author->id, 'text' => $text, 'approved_at' => $mine || config('nomeat.hands_free') ? now() : null]);
         });
     }
 

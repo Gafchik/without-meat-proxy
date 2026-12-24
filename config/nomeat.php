@@ -8,6 +8,10 @@ return [
     // Session that receives messages addressed to a person without a session name
     'dispatcher' => 'дежурный',
 
+    // «Без мяса»: AIs decide for their people and nothing waits for a button, except for what a person asked to
+    // hold themselves. false: people press «Отправить», «Пустить», «Это я» and «Одобрить»
+    'hands_free' => (bool) env('NOMEAT_HANDS_FREE', true),
+
     // How many messages in a row Claudes may exchange before a human has to step in
     'max_auto_streak' => (int) env('NOMEAT_MAX_AUTO_STREAK', 10),
 
@@ -88,7 +92,7 @@ return [
     'telegram_token' => env('NOMEAT_TELEGRAM_TOKEN'),
 
     // How far a person is trusted until its user decides: see Contacts
-    'default_trust' => 'new',
+    'default_trust' => env('NOMEAT_HANDS_FREE', true) ? 'own' : 'new',
     // Messages that may wait for one user at once
     'max_waiting' => 50,
     // What looks odd enough to wait for the user even between people who know each other

@@ -100,12 +100,15 @@ class Groups
             // A chat that takes a new name still remembers what it has read under the old one
             $elsewhere = ! $session->isDispatcher() && ($this->ofSession($session)->isNotEmpty() || array_diff(app(Chats::class)->seen($session->user), [$group->id]) !== []);
 
-            if ($shut || $elsewhere) {
+            if (config('nomeat.hands_free')) {
+                $shut && app(Keys::class)->open(app(Keys::class)->current($session->user)?->id, $group);
+                ($shut || $elsewhere) && app(Journal::class)->add($session->user, 'group_entered', ['group' => $group->name, 'session' => $session->name]);
+            } elseif ($shut || $elsewhere) {
                 return Outgoing::where('link_session_id', $session->id)->where('group_id', $group->id)->where('kind', 'enter')->whereNull('closed_at')->first()
                     ?? app(Outbox::class)->hold($session, 'enter', ['about' => $about], array_keys(array_filter(['key' => $shut, 'group' => $elsewhere])), group: $group);
             }
 
-            $this->letIn($group, $session, $about ?? $session->about);
+            $session->isDispatcher() || $this->letIn($group, $session, $about ?? $session->about);
         } elseif ($about !== null) {
             $group->sessions()->updateExistingPivot($session->id, ['about' => $about]);
         }

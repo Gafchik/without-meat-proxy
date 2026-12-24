@@ -8,7 +8,7 @@ use App\Models\User;
 /** How far a person trusts another one, and whom they do not want to hear. Only the person changes the trust, never an AI. */
 class Contacts
 {
-    /** Text and files wait for the person. */
+    /** Text and files wait for the person. With hands_free nobody is that until their user says so. */
     public const NEW = 'new';
 
     /** Text goes at once unless it looks odd, files wait. */

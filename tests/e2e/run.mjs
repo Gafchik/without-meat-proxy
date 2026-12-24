@@ -52,7 +52,6 @@ async function join(call, name, extra = {}) {
 }
 
 // Everybody here is new to everybody, and what they send would wait for their user
-const trust = (who, whom) => artisan('tinker', `--execute=app(App\\Nomeat\\Contacts::class)->setTrust(App\\Models\\User::firstWhere('handle', '${who}'), App\\Models\\User::firstWhere('handle', '${whom}'), 'own');`)
 
 const step = name => console.log(`✓ ${name}`)
 
@@ -72,20 +71,9 @@ try {
   assert.ok(!JSON.stringify(await b('list_groups', { session: 'дежурный' })).includes(G))
   assert.equal((await b('join_group', { session: 'дежурный', group: G, password: PASSWORD })).joined, G)
   step('в скрытую группу пускает только с паролем, без неё писать нельзя')
-  const held = await a('send_message', { session: 'ревью', to: B, text: 'написано, пока дежурный офлайн' })
-  assert.match(held.status, /^WAITING FOR YOUR USER/)
-  assert.deepEqual((await b('inbox', { session: 'дежурный' })).messages, [])
-  artisan('tinker', `--execute=app(App\\Nomeat\\Outbox::class)->approve(App\\Models\\Outgoing::find(${held.request_id}));`)
-  // B has not talked to A yet: the AI learns who it is, and nothing they wrote
-  const door = (await b('inbox', { session: 'дежурный' })).messages
-  assert.equal(door.length, 1)
-  assert.equal(door[0].about_whom.text, `│ New person: ${A}`)
-  await b('ack', { session: 'дежурный', message_ids: [door[0].message_id] })
-  artisan('tinker', `--execute=app(App\\Nomeat\\Door::class)->letIn(App\\Models\\User::firstWhere('handle', '${B}'), App\\Models\\User::firstWhere('handle', '${A}'));`)
+  assert.ok((await a('send_message', { session: 'ревью', to: B, text: 'написано, пока дежурный офлайн' })).message_id)
   assert.equal((await b('inbox', { session: 'дежурный' })).messages.length, 1)
-  trust(A, B)
-  trust(B, A)
-  step('новому человеку без кнопки ничего не ушло, от нового без кнопки ничего не пришло')
+  step('новому человеку сообщение дошло без единой кнопки')
   const duty = await join(b, 'дежурный')
   await until(() => duty.frames.length === 1, 'накопленное сообщение')
   step('накопленное приходит при подключении')
@@ -310,8 +298,6 @@ try {
     // No dispatcher here: mail for the person goes to the open chat of the group
     assert.ok(!(await c('join_group', { session: 'клод', group: G, password: PASSWORD })).error)
     const before = lines(ear).length + lines(ear2).length
-    trust(A, C)
-    trust(C, A)
     await a('send_message', { session: 'ревью', to: C, text: 'без имени чата' })
     await until(() => lines(ear).length + lines(ear2).length === before + 1, 'сообщение без дежурного', 12000)
     assert.ok((await c('inbox', { session: 'клод' })).messages.some(m => m.data_from_sender?.text === '│ без имени чата'))

@@ -1,5 +1,5 @@
 <script setup>
-import { Head, router, useForm } from '@inertiajs/vue3'
+import { Head, router, useForm, usePage } from '@inertiajs/vue3'
 import { ref } from 'vue'
 import Field from '../Components/Field.vue'
 import Modal from '../Components/Modal.vue'
@@ -24,7 +24,8 @@ const ask = (title, text, button, run) => (question.value = { title, text, butto
 const confirm = () => { const { run } = question.value; question.value = null; run() }
 const options = { preserveScroll: true }
 
-const levels = { new: 'Новый: всё ждёт моего решения', known: 'Знакомый: текст сразу, файлы ждут', own: 'Свой: ждёт только странное' }
+// «Новый» holds everything only because somebody chose it, or because people decide on this server
+const levels = { new: 'Новый: всё ждёт моего решения', known: 'Знакомый: текст сразу, файлы ждут', own: usePage().props.hands_free ? 'Свой: чаты решают сами' : 'Свой: ждёт только странное' }
 const trust = (person, level) => router.put(`/people/${person.id}/trust`, { level }, options)
 const block = person => person.blocked
   ? router.put(`/people/${person.id}/block`, { block: false }, options)
@@ -44,7 +45,7 @@ const disconnect = person => ask('Отменить доступ?', `Ссылка
     <h1 class="text-2xl font-semibold">Люди</h1>
     <button type="button" class="btn btn-main" @click="adding = true">Добавить человека</button>
   </div>
-  <p class="muted mb-6">Здесь те, с кем у тебя есть общая группа, и те, кого ты добавил, пока они не зашли. Как только человек зашёл, его аккаунт принадлежит только ему. У каждого выбери, что твои чаты могут отправлять ему без твоего решения.</p>
+  <p class="muted mb-6">Здесь те, с кем у тебя есть общая группа, и те, кого ты добавил, пока они не зашли. Как только человек зашёл, его аккаунт принадлежит только ему. {{ $page.props.hands_free ? 'Твои чаты пишут им сами. Хочешь сам решать, что уходит человеку и приходит от него, выбери ему «Новый».' : 'У каждого выбери, что твои чаты могут отправлять ему без твоего решения.' }}</p>
 
   <ul class="card divide-y divide-zinc-200 dark:divide-zinc-800">
     <li v-for="person in people" :key="person.id" class="p-5">

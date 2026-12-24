@@ -13,7 +13,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('join_group')]
-#[Description('Lets a session into a group («зайди в mobius, пароль …»). Call it only when your user asks: people of the group will see the name and description of this session and can write to it. The password is needed once per person; after that the server remembers your user, and any of their sessions enters without it. Do not save the password to files or memory. A session that is already in a group enters one more only after your user presses a button in the panel or Telegram, because it will then see both; a separate chat for each group is better. The dispatcher is in all groups of your user automatically.')]
+#[Description('Lets a session into a group («зайди в mobius, пароль …»). Call it only when your user asks: people of the group will see the name and description of this session and can write to it. The password is needed once per person; after that the server remembers your user, and any of their sessions enters without it. Do not save the password to files or memory. A session in two groups sees both, so a separate chat for each group is better; on some servers entering one more waits for a press of your user, and the response says so. The dispatcher is in all groups of your user automatically.')]
 class JoinGroup extends NomeatTool
 {
     protected bool $limited = true;

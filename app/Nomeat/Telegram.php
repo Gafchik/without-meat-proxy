@@ -110,9 +110,9 @@ class Telegram
 
         $this->call('sendMessage', [
             'chat_id' => $user->telegram_id,
-            'text' => "🔑 Ключом «{$place->key->name}» пользуются из нового места: {$place->ip}".($place->agent ? ", {$place->agent}" : '').".\nТам он пока не работает. Ты переехал или сменил сеть? Нажми «Это я». Если нет, ключ украли.",
+            'text' => "🔑 Ключом «{$place->key->name}» пользуются из нового места: {$place->ip}".($place->agent ? ", {$place->agent}" : '').".\n".($place->allowed_at ? 'Если это ты, ничего делать не надо. Если нет, ключ украли.' : 'Там он пока не работает. Ты переехал или сменил сеть? Нажми «Это я». Если нет, ключ украли.'),
             'reply_markup' => ['inline_keyboard' => [
-                [['text' => 'Это я', 'callback_data' => "k:{$place->id}:yes"]],
+                ...($place->allowed_at ? [] : [[['text' => 'Это я', 'callback_data' => "k:{$place->id}:yes"]]]),
                 [['text' => 'Не я, отозвать ключ', 'callback_data' => "k:{$place->id}:no"]],
             ]],
         ]);
@@ -257,9 +257,7 @@ class Telegram
             return app(Places::class)->allow($user, $id) ? 'Готово, там ключ теперь работает' : 'Уже решено';
         }
 
-        $place = app(Places::class)->waiting($user)->find($id);
-
-        return $place && app(Keys::class)->revoke($user, [$place->key_id]) ? 'Ключ отозван' : 'Уже решено';
+        return app(Places::class)->disown($user, $id) ? 'Ключ отозван' : 'Уже решено';
     }
 
     private function answerKnock(User $user, ?User $from, bool $yes): string

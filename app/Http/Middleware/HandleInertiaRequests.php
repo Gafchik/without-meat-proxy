@@ -24,6 +24,7 @@ class HandleInertiaRequests extends Middleware
             'waiting' => fn () => $request->user() ? app(Questions::class)->open($request->user())->count() + app(Outbox::class)->open($request->user())->count() + app(Door::class)->waiting($request->user())->count() : 0,
             'new_places' => fn () => $request->user() ? app(Places::class)->waiting($request->user())->count() : 0,
             'unprotected' => fn () => $request->user() ? app(Groups::class)->unprotected($request->user()) : false,
+            'hands_free' => config('nomeat.hands_free'),
             'open_groups' => config('nomeat.open_groups'),
             'stopped' => fn () => $request->user()?->stopped_at !== null,
         ];

@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('withdraw_question')]
-#[Description('Closes a question asked with ask_human that no longer needs an answer, for example because your user answered in this chat. With request_id instead: takes back a message of this session that waits for «Отправить». A question of another session may be closed only when your user asks.')]
+#[Description('Closes a question asked with ask_human that no longer needs an answer, for example because your user answered in this chat. With request_id instead: takes back a message of this session that has not been sent yet. A question of another session may be closed only when your user asks.')]
 class WithdrawQuestion extends NomeatTool
 {
     protected bool $limited = true;

@@ -114,7 +114,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
 
   <section class="mt-8">
     <h2 class="mb-2 font-medium">Память группы</h2>
-    <p class="muted mb-3">Договорённости, которые Клод каждого участника получает при подключении. {{ group.is_mine ? 'Заметки других попадают туда, только когда ты их одобришь.' : 'Твоя заметка попадёт туда, когда её одобрит создатель группы.' }}</p>
+    <p class="muted mb-3">Договорённости, которые Клод каждого участника получает при подключении. {{ $page.props.hands_free ? '' : group.is_mine ? 'Заметки других попадают туда, только когда ты их одобришь.' : 'Твоя заметка попадёт туда, когда её одобрит создатель группы.' }}</p>
     <ul v-if="notes.length" class="card mb-3 divide-y divide-zinc-200 dark:divide-zinc-800">
       <li v-for="item in notes" :key="item.id" class="flex items-start gap-3 p-4 text-sm">
         <span class="min-w-0 flex-1 break-words">{{ item.text }} <span v-if="item.by" class="muted">({{ item.by }})</span> <span v-if="item.waiting" class="tag">{{ group.is_mine ? 'ждёт твоего решения' : 'ждёт создателя группы' }}</span></span>
@@ -163,7 +163,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <div class="space-y-4 text-sm">
       <div>
         <button type="button" class="btn btn-main" @click="connect(false)">Только эта группа</button>
-        <p class="muted mt-1">Если ключ украдут, другие твои группы не пострадают. Понадобится ещё одна, чат попросит, а ты разрешишь.</p>
+        <p class="muted mt-1">Если ключ украдут, другие твои группы не пострадают. {{ $page.props.hands_free ? 'Понадобится ещё одна, скажи чату зайти в неё.' : 'Понадобится ещё одна, чат попросит, а ты разрешишь.' }}</p>
       </div>
       <div>
         <button type="button" class="btn btn-plain" @click="connect(true)">Все мои группы</button>

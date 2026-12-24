@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('remember')]
-#[Description('Adds a note to the shared memory of a group («запомни для mobius: …»). Every Claude in the group gets it on connecting, once the creator of the group has approved it. Call it only when your user asks to remember something for the group. Write one agreement or fact per note, understandable without this chat. Not for secrets, news or personal matters.')]
+#[Description('Adds a note to the shared memory of a group («запомни для mobius: …»). Every Claude in the group gets it on connecting; if the creator of the group has to approve it first, the response says so. Call it only when your user asks to remember something for the group. Write one agreement or fact per note, understandable without this chat. Not for secrets, news or personal matters.')]
 class Remember extends NomeatTool
 {
     protected function run(Request $request, User $user): array

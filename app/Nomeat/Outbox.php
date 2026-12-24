@@ -13,8 +13,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What an AI may not do without its own user: it waits here until the user presses a button in the panel or
- * in Telegram. No tool presses it, so talking an AI into something is not enough to get anything out.
+ * What does not go out at once. Something odd waits until the AI that wrote it has looked again; with hands_free
+ * off, and for people whose messages the user asked to hold, it waits for a button that no tool presses.
  */
 class Outbox
 {
@@ -31,6 +31,9 @@ class Outbox
         'key' => ['Ключ этого компьютера пока не открывает эту группу', 'the key of this computer does not open this group yet'],
         'group' => ['Чат уже работает в другой группе', 'this session already works for another group'],
     ];
+
+    /** With hands_free the AI itself may let these through after a second look. The rest is what its user chose to hold. */
+    private const SECOND_LOOK = ['encoded', 'large', 'volume', 'risky_file', 'pause'];
 
     public function __construct(private Contacts $contacts, private Telegram $telegram, private Journal $journal, private Wall $wall) {}
 
@@ -82,7 +85,7 @@ class Outbox
         $encoded = preg_match('#(?<![\w/.:%?=&-])[A-Za-z0-9+/=_-]{'.config('nomeat.encoded_text').',}#', $text) === 1
             || preg_match('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{E0000}-\x{E007F}]{3,}|[\x{202A}-\x{202E}\x{E0000}-\x{E007F}]/u', $text) === 1;
 
-        return array_keys(array_filter(['encoded' => $encoded, 'large' => mb_strlen($text) > config('nomeat.large_text')]));
+        return array_keys(array_filter(['encoded' => $encoded, 'large' => ! config('nomeat.hands_free') && mb_strlen($text) > config('nomeat.large_text')]));
     }
 
     private function sentToday(User $from, User $to): int
@@ -119,9 +122,39 @@ class Outbox
             return $outgoing;
         });
 
-        $this->telegram->sendOutgoing($outgoing);
+        $this->letsAi($outgoing) || $this->telegram->sendOutgoing($outgoing);
 
         return $outgoing;
+    }
+
+    /** Whether the AI may decide about this itself. */
+    public function letsAi(Outgoing $outgoing): bool
+    {
+        // A person may have changed their mind about the other one since it was stopped
+        return config('nomeat.hands_free') && (array_diff($outgoing->reasons, self::SECOND_LOOK) === []
+            || ($outgoing->recipient && $this->contacts->trust($outgoing->user, $outgoing->recipient) === Contacts::OWN));
+    }
+
+    /** The AI has looked again and stands by it. */
+    public function release(LinkSession $session, int $id): Outgoing
+    {
+        $outgoing = $this->ofSession($session, $id);
+
+        if (! $this->letsAi($outgoing)) {
+            throw new NomeatException('Nothing was sent: your user asked to hold this themselves, so only they can let it go, with «Отправить» on the page «Ждут тебя» or in Telegram.');
+        }
+
+        if (! $this->approve($outgoing, byAi: true)) {
+            throw new NomeatException("Request #{$id} is already closed: it was sent or taken back.");
+        }
+
+        return $outgoing;
+    }
+
+    private function ofSession(LinkSession $session, int $id): Outgoing
+    {
+        return Outgoing::where('link_session_id', $session->id)->find($id)
+            ?? throw new NomeatException("There is no request #{$id} from this session.");
     }
 
     /** @return Builder<Outgoing> */
@@ -135,7 +168,7 @@ class Outbox
      *
      * @return bool false if it was already decided
      */
-    public function approve(Outgoing $outgoing): bool
+    public function approve(Outgoing $outgoing, bool $byAi = false): bool
     {
         $done = DB::transaction(function () use ($outgoing) {
             if (! $this->finish($outgoing, 'allowed')) {
@@ -155,7 +188,9 @@ class Outbox
                 app(Door::class)->letIn($outgoing->user, $outgoing->recipient);
             }
 
-            $this->journal->add($outgoing->user, $outgoing->kind === 'enter' ? 'group_opened' : 'message_approved', array_filter([
+            $this->journal->add($outgoing->user, match (true) {
+                $byAi => 'message_released', $outgoing->kind === 'enter' => 'group_opened', default => 'message_approved'
+            }, array_filter([
                 'person' => $outgoing->recipient?->handle, 'group' => $outgoing->group?->name, 'session' => $outgoing->session->name,
             ]));
             $this->telegram->closeOutgoing($outgoing);
@@ -182,10 +217,7 @@ class Outbox
     /** The AI itself takes it back; nobody has to be told. */
     public function withdraw(LinkSession $session, int $id): bool
     {
-        $outgoing = Outgoing::where('link_session_id', $session->id)->find($id)
-            ?? throw new NomeatException("There is no request #{$id} from this session.");
-
-        return $this->close($outgoing, 'withdrawn');
+        return $this->close($this->ofSession($session, $id), 'withdrawn');
     }
 
     public function closeStale(): void

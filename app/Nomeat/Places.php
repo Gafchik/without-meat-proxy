@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Where a key is used from. A copied key shows up in another network or in another program, and there it does
- * nothing until its person says «Это я». Where it was used before, it goes on working.
+ * nothing until its person says «Это я». Where it was used before, it goes on working. With hands_free nothing
+ * is stopped: the person is told and can revoke the key.
  */
 class Places
 {
@@ -44,6 +45,14 @@ class Places
         if (! $this->keys->canDecide($user)) {
             $this->remember($key, $area, $program, allowed: true);
             $this->journal->add($user, 'key_moved', ['key' => $key->name]);
+
+            return;
+        }
+
+        if (config('nomeat.hands_free')) {
+            $this->remember($key, $area, $program, allowed: true);
+            $this->journal->add($user, 'key_moved', ['key' => $key->name]);
+            $this->tell($user, KeyPlace::where(['key_id' => $key->id, 'area' => $area, 'program' => $program])->sole());
 
             return;
         }
@@ -81,6 +90,14 @@ class Places
         return KeyPlace::with('key')->whereNull('allowed_at')->whereIn('key_id', Key::where('tokenable_id', $user->id)->select('id'))->latest('id');
     }
 
+    /** The person says that a place is not theirs: allowed or not, the key goes. */
+    public function disown(User $user, int $id): bool
+    {
+        $place = KeyPlace::whereIn('key_id', Key::where('tokenable_id', $user->id)->select('id'))->find($id);
+
+        return $place !== null && $this->keys->revoke($user, [$place->key_id]) > 0;
+    }
+
     /** Only from the panel or Telegram. False if there is nothing to decide any more. */
     public function allow(User $user, int $id): bool
     {
@@ -113,6 +130,11 @@ class Places
         $place = $this->remember($key, $area, $program, allowed: false);
         $this->journal->add($user, 'key_new_place', ['key' => $key->name]);
 
+        $this->tell($user, $place);
+    }
+
+    private function tell(User $user, KeyPlace $place): void
+    {
         if (RateLimiter::attempt("nomeat:new-place:{$user->id}", 10, fn () => true, 86400)) {
             $this->telegram->sendPlace($user, $place);
         }
