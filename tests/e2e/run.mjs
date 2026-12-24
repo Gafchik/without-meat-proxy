@@ -1,6 +1,6 @@
 // End-to-end check against running containers: node tests/e2e/run.mjs
 // Creates three temporary people and removes them (with their threads) at the end.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -262,6 +262,37 @@ try {
   } finally {
     try { sh(gpt.next_step.stop_command) } catch {}
     rmSync(box, { recursive: true, force: true })
+  }
+
+  // The loop that Claude runs in Monitor, exactly as delivered: every printed line would wake the chat
+  const claude = caller(key, 'claude-code/2.1')
+  const seat = await claude('connect', { name: 'клод' })
+  await c('send_message', { session: 'сосед', to: `${C}/клод`, text: 'секретный текст' })
+  const loop = command => {
+    const l = { out: '', ended: false, child: spawn('sh', ['-c', command], { detached: true }) }
+    l.child.stdout.on('data', d => { l.out += d })
+    l.child.on('close', () => { l.ended = true })
+    return l
+  }
+  const lines = l => l.out.trim().split('\n').filter(Boolean)
+  const ear = loop(seat.next_step.monitor.command)
+  let ear2
+  try {
+    await until(() => lines(ear).length === 1, 'накопленное у Claude')
+    assert.match(ear.out, /^\[nomeat\] New messages\. Call inbox with session=клод/)
+    await c('send_message', { session: 'сосед', to: `${C}/клод`, text: 'ещё один' })
+    await until(() => lines(ear).length === 2, 'новое у Claude')
+    await sleep(5500)
+    assert.equal(lines(ear).length, 2)
+    assert.ok(!ear.out.includes('секретный'))
+    ear2 = loop((await claude('connect', { name: 'клод', session_key: seat.session_key })).next_step.monitor.command)
+    await until(() => lines(ear2).length === 1, 'необработанное после перезапуска Monitor')
+    await c('connect', { name: 'клод', takeover: true })
+    await until(() => ear.ended && ear2.ended, 'цикл Claude завершился, когда имя забрали')
+    assert.match(ear.out, /Listening ended/)
+    step('Claude просыпается от цикла, в тишине молчит, текст сообщения в уведомление не попадает')
+  } finally {
+    for (const l of [ear, ear2]) try { process.kill(-l.child.pid) } catch {}
   }
 
   const meat = (await a('meat_counter')).groups.find(g => g.group === G)

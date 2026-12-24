@@ -11,12 +11,12 @@ use App\Models\Message;
 use App\Models\Question;
 use App\Models\User;
 use App\Nomeat\Authors;
-use App\Nomeat\CodexWatch;
 use App\Nomeat\Frame;
 use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
 use App\Nomeat\Presence;
 use App\Nomeat\Questions;
+use App\Nomeat\WakeLoop;
 use App\Nomeat\Waker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery\MockInterface;
@@ -98,7 +98,7 @@ class AuthorsTest extends TestCase
         $connect(['model' => 'Claude Opus 5.5'])->assertDontSee('newer_than_your_tool_descriptions');
     }
 
-    public function test_only_codex_gets_the_wake_command(): void
+    public function test_each_program_gets_its_own_way_to_listen(): void
     {
         $connect = function (string $agent) {
             request()->headers->set('User-Agent', $agent);
@@ -107,14 +107,15 @@ class AuthorsTest extends TestCase
         };
 
         $connect('codex-mcp-client/0.180.0')->assertSee(['wake_command', 'CODEX_THREAD_ID', 'calling_your_user'])->assertDontSee('Monitor again');
-        $connect('claude-code/2.1')->assertDontSee('wake_command')->assertSee(['Monitor again', 'Call inbox']);
+        $connect('claude-code/2.1')->assertDontSee(['wake_command', '/listen/', 'Close code'])->assertSee(['/wake/', 'start Monitor again', 'Call inbox']);
+        $connect('something-else/1')->assertDontSee(['wake_command', '/wake/'])->assertSee(['/listen/', 'Close code 4001']);
     }
 
     public function test_wake_address_answers_once_per_batch_and_dies_with_the_session_key(): void
     {
         $this->maxim->createToken('codex');
         $address = function (): string {
-            preg_match('#/wake/\d+/[0-9a-f]{40}#', app(CodexWatch::class)->command($this->chat('gpt')), $m);
+            preg_match('#/wake/\d+/[0-9a-f]{40}#', app(WakeLoop::class)->command($this->chat('gpt')), $m);
 
             return $m[0];
         };
@@ -128,6 +129,11 @@ class AuthorsTest extends TestCase
         $this->assertSame('', $this->get($old)->assertStatus(200)->getContent());
         $this->get($old)->assertNoContent();
         $this->assertSame(2, app(Mailbox::class)->pendingFor($this->chat('gpt'))->count());
+        // A restarted loop hears about them again, in case the notice got lost
+        $this->get("{$old}?start=1")->assertStatus(200);
+        $this->get($old)->assertNoContent();
+        app(Mailbox::class)->pendingFor($this->chat('gpt'))->reorder()->update(['acked_at' => now()]);
+        $this->get("{$old}?start=1")->assertNoContent();
 
         foreach (['Мержить?', 'Точно?'] as $text) {
             Question::create(['user_id' => $this->maxim->id, 'link_session_id' => $this->chat('gpt')->id, 'text' => $text, 'options' => []]);

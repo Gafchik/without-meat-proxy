@@ -7,12 +7,29 @@ use App\Models\Question;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Wakes Codex, which has no Monitor. It gets a shell loop that asks "anything new?" and
- * queues a notice into its own chat with the codex command. Nothing has to be installed.
+ * Wakes a chat with a shell loop that asks "anything new?" every few seconds. A socket may die in the
+ * network without either Claude or Monitor noticing; the loop just asks again, also after a restart
+ * of the server. Claude runs it in Monitor. Codex has no Monitor, so there it queues a notice into
+ * its own chat with the codex command. Nothing has to be installed.
  */
-class CodexWatch
+class WakeLoop
 {
     public function __construct(private Mailbox $mailbox, private Presence $presence) {}
+
+    /**
+     * For Monitor: every line it prints wakes Claude. The same for the whole life of the session key,
+     * so a permission given once keeps working. The text of a message is never printed here.
+     */
+    public function monitorCommand(LinkSession $session): string
+    {
+        $url = url("/wake/{$session->id}/{$this->code($session)}");
+
+        return 'A="?start=1"; while :; do case $(curl -s -m 20 -o /dev/null -w "%{http_code}" "'.$url.'$A") in'
+            ." 200) A=; echo \"[nomeat] New messages. Call inbox with session={$session->name} and follow the rules that connect gave you.\";;"
+            .' 202|204) A=;;'
+            .' 410) echo "[nomeat] Listening ended: another chat took this name, or the session or the key was removed. Do not reconnect, tell your user."; exit;;'
+            .' esac; sleep 5; done';
+    }
 
     /**
      * Starts the loop as a process of its own: Codex kills its background terminals on exit, and
@@ -56,9 +73,10 @@ class CodexWatch
 
     /**
      * What the loop should do now: 200 wake the chat, 202 call the user, 204 nothing, 410 end.
-     * Every batch of messages and every question is reported once.
+     * Every batch of messages and every question is reported once. A loop that has just started also
+     * hears about messages reported before but not handled, in case that notice got lost.
      */
-    public function poll(int $sessionId, string $code): int
+    public function poll(int $sessionId, string $code, bool $start = false): int
     {
         $session = LinkSession::with('user')->find($sessionId);
 
@@ -72,7 +90,9 @@ class CodexWatch
             $session->update(['last_seen_at' => now()]);
         }
 
-        if ($this->mailbox->pendingFor($session)->reorder()->whereNull('delivered_at')->update(['delivered_at' => now()]) > 0) {
+        $pending = $this->mailbox->pendingFor($session)->reorder();
+
+        if (($start ? $pending : $pending->whereNull('delivered_at'))->update(['delivered_at' => now()]) > 0) {
             return 200;
         }
 

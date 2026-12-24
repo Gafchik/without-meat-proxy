@@ -58,6 +58,10 @@ class SocketServer
         $worker->onWebSocketPong = function (TcpConnection $c): void {
             $c->nomeatPongAt = time();
         };
+        $worker->onWebSocketClose = static function (TcpConnection $c): void {
+            $c->nomeatClosedBy ??= 'the client said goodbye';
+            $c->close("\x88\x02\x03\xe8", true);
+        };
         $worker->onMessage = static function (): void {};
         $worker->onClose = fn (TcpConnection $c) => $this->safely(fn () => $this->closed($c));
 
@@ -108,7 +112,7 @@ class SocketServer
 
         $connection->nomeatSession = $id;
         $connection->nomeatKeyHash = $keyHash;
-        $connection->nomeatPongAt = time();
+        $connection->nomeatPongAt = $connection->nomeatOpenedAt = time();
         $connection->nomeatSent = [];
         $this->connections[$id] = $connection;
 
@@ -120,12 +124,17 @@ class SocketServer
 
         $this->presence->mark($id);
         LinkSession::whereKey($id)->update(['last_seen_at' => now()]);
+        $this->log("session {$id} opened".($previous ? ', replaced its previous connection' : ''));
         $this->deliver($id);
     }
 
     private function closed(TcpConnection $connection): void
     {
         $id = $connection->nomeatSession ?? null;
+
+        if ($id !== null) {
+            $this->log("session {$id} closed after ".(time() - $connection->nomeatOpenedAt).'s: '.($connection->nomeatClosedBy ?? 'the connection broke'));
+        }
 
         // A replaced connection must not mark its successor as offline
         if ($id === null || ($this->connections[$id] ?? null) !== $connection) {
@@ -173,6 +182,7 @@ class SocketServer
     {
         foreach ($this->connections as $id => $connection) {
             if (time() - $connection->nomeatPongAt > self::PING_EVERY * 3) {
+                $connection->nomeatClosedBy = 'no answer to pings';
                 $connection->destroy();
 
                 continue;
@@ -185,8 +195,15 @@ class SocketServer
 
     private function closeWith(TcpConnection $connection, int $code, string $reason): void
     {
+        $connection->nomeatClosedBy = "by us, {$code}";
         $payload = pack('n', $code).$reason;
         $connection->close("\x88".chr(strlen($payload)).$payload, true);
+    }
+
+    /** Only numbers and reasons: no names, tickets or texts. */
+    private function log(string $line): void
+    {
+        Worker::safeEcho(gmdate('H:i:s')." {$line}\n");
     }
 
     private function safely(callable $callback): void

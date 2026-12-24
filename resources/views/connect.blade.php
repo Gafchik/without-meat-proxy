@@ -50,7 +50,7 @@ the link is used up now, and another computer needs a new one.
 
 ## Codex (ChatGPT)
 
-The commands need the network and write to the settings of Codex (~/.codex), so ask for that permission if you are sandboxed.
+The commands need the network and write to the settings of Codex (~/.codex), so ask for that permission before step 2 if you are sandboxed: "Could not resolve host" means that the sandbox blocks the network. Do not check or change the format of the key yourself; the command does all that is needed.
 
 1. Check that nomeat is not set up yet, because the link works only once:
 
@@ -65,6 +65,10 @@ mkdir -p "${CODEX_HOME:-$HOME/.codex}" && if KEY=$({!! $fetch !!}); then printf 
 ## Another AI
 
 Add a remote MCP server (streamable HTTP) named nomeat with the address {!! $mcp !!} and the header "Authorization: Bearer KEY", where KEY is the answer to: {!! $fetch !!}
+
+## After the setup
+
+Do not call {!! $mcp !!} with curl or a script to finish in this chat. The server recognises your program by its own MCP client; a hand-made call gets another way to listen, and messages would not wake the chat. A new chat with the built-in nomeat tools is the only way that works fully.
 
 ## If your user asks how nomeat works
 
