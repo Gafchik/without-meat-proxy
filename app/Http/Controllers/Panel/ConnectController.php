@@ -73,7 +73,7 @@ class ConnectController extends Controller
     {
         if ($this->invites->find($code)) {
             try {
-                return $this->text($this->invites->register($code, (string) $request->string('handle')));
+                return $this->text($this->invites->register($code, (string) $request->string('handle'), (string) $request->input('password')));
             } catch (NomeatException $e) {
                 return $this->text($e->getMessage(), 422);
             }

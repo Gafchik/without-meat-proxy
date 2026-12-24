@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('list_groups')]
-#[Description('Shows the groups your user is in, whether they created them (then they can remove anyone from there), with the sessions that entered each one, and the public groups they could join. Hidden groups are not shown to outsiders: your user has to know the exact name.')]
+#[Description('Shows the groups your user is in, whether they created them (then they can remove anyone from there) or may invite people, with the sessions that entered each one, and the public groups they could join. Hidden groups are not shown to outsiders: your user has to know the exact name.')]
 class ListGroups extends NomeatTool
 {
     protected function run(Request $request, User $user): array
@@ -23,6 +23,8 @@ class ListGroups extends NomeatTool
                 'group' => $group->name,
                 'people' => $group->members_count,
                 'created_by_your_user' => $group->owner_id === $user->id,
+                'your_user_may_invite' => $groups->mayInvite($group, $user),
+                ...($group->owner_id === $user->id ? ['allowed_to_invite' => $group->members()->wherePivot('can_invite', true)->pluck('handle')] : []),
                 'your_sessions' => $groups->sessionsIn($group)->where('user_id', $user->id)->pluck('name')->values(),
             ]),
             'can_join' => $groups->joinable($user)->map(fn (Group $group) => [

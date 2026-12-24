@@ -23,7 +23,7 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** People see only their own groups here, and only the creator manages one. */
+/** People see only their own groups here, and only the creator manages one; inviting can be shared. */
 class GroupController extends Controller
 {
     public function __construct(private Groups $groups, private Presence $presence) {}
@@ -85,6 +85,7 @@ class GroupController extends Controller
                     'signature' => $user->is($request->user()) ? $user->pivot->signature : null,
                     'is_me' => $user->is($request->user()),
                     'is_owner' => $user->id === $group->owner_id,
+                    'can_invite' => (bool) $user->pivot->can_invite,
                     'sessions' => $sessions->get($user->id, collect())->map(fn (LinkSession $session) => [
                         'name' => $session->name,
                         'model' => $session->model,
@@ -162,8 +163,19 @@ class GroupController extends Controller
 
     public function invite(Request $request, int $id, Invites $invites): RedirectResponse
     {
-        $group = $this->managed($request, $id);
+        $group = $this->visible($request, $id);
+        abort_unless($this->groups->mayInvite($group, $request->user()), 404);
         Inertia::flash('secret', ['kind' => 'connect', 'invite' => true, 'group' => $group->name, 'text' => $invites->create($request->user(), $group)]);
+
+        return back();
+    }
+
+    public function allowInviting(Request $request, int $id, int $userId): RedirectResponse
+    {
+        $group = $this->managed($request, $id);
+        abort_if($userId === $group->owner_id, 422);
+        $allow = $request->validate(['allow' => ['required', 'boolean']])['allow'];
+        $this->groups->allowInviting($group, $group->members()->findOrFail($userId), (bool) $allow);
 
         return back();
     }
@@ -232,6 +244,7 @@ class GroupController extends Controller
             'has_password' => $group->password !== null,
             'listed' => $group->listed,
             'is_mine' => $group->owner_id === $viewer->id,
+            'can_invite' => $this->groups->mayInvite($group, $viewer),
         ];
     }
 

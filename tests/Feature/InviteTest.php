@@ -4,14 +4,22 @@ namespace Tests\Feature;
 
 use App\Mcp\NomeatServer;
 use App\Mcp\Tools\AcceptInvite;
+use App\Mcp\Tools\AllowInviting;
 use App\Mcp\Tools\ConnectLink;
+use App\Mcp\Tools\CreateGroup;
 use App\Mcp\Tools\InviteToGroup;
+use App\Mcp\Tools\ListGroups;
+use App\Mcp\Tools\RemoveFromGroup;
+use App\Mcp\Tools\SetPassword;
+use App\Mcp\Tools\UpdateGroup;
 use App\Models\Group;
 use App\Models\LinkSession;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\Invites;
+use App\Nomeat\People;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /** A link to a group that an AI can follow by itself. */
@@ -158,6 +166,98 @@ class InviteTest extends TestCase
         $this->mobius->delete();
         $this->tool(User::factory()->create(), AcceptInvite::class, ['link' => $link])->assertHasErrors();
         $this->post("{$link}/key", ['handle' => 'гость'])->assertNotFound();
+    }
+
+    public function test_the_creator_lets_a_member_invite_and_takes_it_back(): void
+    {
+        $oleg = User::factory()->create(['handle' => 'олег', 'is_admin' => true]);
+        $this->mobius->members()->attach($oleg);
+        $allow = fn (User $by, string $handle, bool $allow, array $extra = []) => $this->tool($by, AllowInviting::class, ['group' => 'mobius', 'handle' => $handle, 'allow' => $allow, ...$extra]);
+
+        $allow($oleg, 'олег', true, ['confirm' => true])->assertHasErrors()->assertSee('Only the creator');
+        $allow($this->zhenya, 'никто', true)->assertHasErrors();
+        $allow($this->zhenya, 'олег', true)->assertOk()->assertSee('Nothing has been done');
+        $this->tool($oleg, InviteToGroup::class, ['group' => 'mobius'])->assertHasErrors()->assertSee('may not invite');
+
+        $allow($this->zhenya, 'Олег', true, ['confirm' => true])->assertOk();
+        $this->tool($oleg, InviteToGroup::class, ['group' => 'mobius'])->assertOk()->assertSee('/connect/');
+        $this->tool($oleg, ListGroups::class, [])->assertSee('"your_user_may_invite":true')->assertDontSee('allowed_to_invite');
+        $this->tool($this->zhenya, ListGroups::class, [])->assertSee('"allowed_to_invite":["олег"]');
+
+        // Nothing but inviting
+        $this->tool($oleg, RemoveFromGroup::class, ['group' => 'mobius', 'handle' => 'женя', 'confirm' => true])->assertHasErrors();
+        $this->tool($oleg, UpdateGroup::class, ['group' => 'mobius', 'password' => '2222'])->assertHasErrors();
+        $this->actingAs($oleg)->delete("/groups/{$this->mobius->id}")->assertNotFound();
+
+        auth()->forgetGuards();
+        $invites = app(Invites::class);
+        [$used, $left] = [$invites->create($oleg, $this->mobius), $invites->create($oleg, $this->mobius)];
+        $this->post("{$used}/key", ['handle' => 'гость'])->assertOk();
+        $this->assertSame($oleg->id, User::firstWhere('handle', 'гость')->invited_by);
+
+        // Taking the right back stops the links that are still out there, and people stay
+        $allow($this->zhenya, 'олег', false)->assertOk();
+        auth()->forgetGuards();
+        $this->post("{$left}/key", ['handle' => 'второй'])->assertNotFound();
+        $this->assertTrue($this->mobius->members()->where('handle', 'гость')->exists());
+
+        // It does not come back with a new membership
+        $allow($this->zhenya, 'олег', true, ['confirm' => true])->assertOk();
+        app(Groups::class)->remove($this->mobius, $oleg);
+        $this->assertNull($invites->find(basename($left)));
+        $this->mobius->members()->attach($oleg);
+        $this->assertFalse(app(Groups::class)->mayInvite($this->mobius, $oleg));
+    }
+
+    public function test_the_right_to_invite_is_given_on_the_page_of_the_group(): void
+    {
+        $this->zhenya->update(['is_admin' => true]);
+        $oleg = User::factory()->create(['is_admin' => true]);
+        $this->mobius->members()->attach($oleg);
+        $page = "/groups/{$this->mobius->id}";
+
+        $this->actingAs($oleg)->post("{$page}/invites")->assertNotFound();
+        $this->put("{$page}/members/{$oleg->id}/inviting", ['allow' => true])->assertNotFound();
+
+        $this->actingAs($this->zhenya)->put("{$page}/members/{$oleg->id}/inviting", ['allow' => true])->assertRedirect();
+        $this->put("{$page}/members/{$this->zhenya->id}/inviting", ['allow' => true])->assertStatus(422);
+
+        $this->actingAs($oleg)->get($page)->assertInertia(fn ($p) => $p->where('group.can_invite', true)->where('group.is_mine', false));
+        $this->post("{$page}/invites")->assertRedirect();
+        $this->assertSame('mobius', session('inertia.flash_data')['secret']['group']);
+    }
+
+    public function test_new_person_may_set_a_password_right_in_the_chat(): void
+    {
+        $link = $this->invite();
+        $this->assertStringContainsString("--data-urlencode 'password=PASSWORD'", $this->get($link, ['Accept' => '*/*'])->getContent());
+
+        // A bad password makes no account and does not use the link up
+        foreach (['короткий', '111111111111'] as $bad) {
+            $this->post("{$link}/key", ['handle' => 'влад', 'password' => $bad])->assertStatus(422)->assertSee('still works')->assertDontSee($bad);
+        }
+        $this->assertNull(User::firstWhere('handle', 'влад'));
+
+        $this->post("{$link}/key", ['handle' => 'влад', 'password' => "мой ' пароль 1"])->assertOk();
+        $this->post('/login', ['handle' => 'влад', 'password' => "мой ' пароль 1"])->assertRedirect('/groups');
+    }
+
+    public function test_first_password_is_set_by_the_ai_and_never_replaced(): void
+    {
+        $this->post($this->invite().'/key', ['handle' => 'влад'])->assertOk();
+        $vlad = User::firstWhere('handle', 'влад');
+        $set = fn (string $password) => $this->tool($vlad->fresh(), SetPassword::class, ['password' => $password]);
+
+        $set('короткий')->assertHasErrors()->assertDontSee('короткий');
+        $set('первый-пароль')->assertOk()->assertSee('/login')->assertDontSee('первый-пароль');
+        $set('другой-пароль')->assertHasErrors()->assertSee('already had a password');
+        $this->assertTrue(Hash::check('первый-пароль', $vlad->fresh()->password));
+        $this->tool($vlad->fresh(), CreateGroup::class, ['name' => 'своя'])->assertOk();
+
+        // Access that was taken away does not come back this way
+        app(People::class)->revokePanel($vlad->fresh());
+        $set('третий-пароль')->assertHasErrors();
+        $this->assertFalse($vlad->fresh()->is_admin);
     }
 
     public function test_panel_makes_an_invitation_only_for_ones_own_group(): void

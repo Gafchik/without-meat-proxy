@@ -17,7 +17,7 @@ class HowItWorks extends NomeatTool
     protected function run(Request $request, User $user): array
     {
         $site = rtrim((string) config('app.url'), '/');
-        $first = $user->password === null ? 'FIRST your user needs a password, they have never set one, so do not send them to the sign-in page: offer a link, and when they agree call panel_access without a handle. The link opens the site signed in. THEN: ' : '';
+        $first = $user->password === null ? 'FIRST your user needs a password, they have never set one, so do not send them to the sign-in page. Offer both ways: they type a password for nomeat in this chat and you call set_password, or you give a link (panel_access without a handle) where they set it themselves. THEN: ' : '';
 
         return [
             'how_to_use' => 'Answer only what your user asked, in their language, in a few short steps. Offer to do it yourself where a tool is named, but call it only after they agree. Names in «» are buttons and pages of the site, which is in Russian: keep them as they are and translate next to them if needed. If the answer is not here, say so instead of guessing.',
@@ -35,7 +35,8 @@ class HowItWorks extends NomeatTool
             'own_group' => [
                 'create' => $first.'on the site: «Группы» → «Создать группу». Or you do it with create_group. Both need access to the web panel, see your_user.web_panel. Up to '.config('nomeat.max_groups').' groups.',
                 'kinds' => 'Open: anyone with an account may enter. With a password: they need it once. Hidden (only with a password): the group is not in the list, outsiders do not know it exists.',
-                'invite' => 'On the page of the group: «Пригласить», or invite_to_group. It gives a ready message with a link, which works once within '.config('nomeat.setup_hours').' hours. The person pastes it into their own AI chat. The password of the group is not needed. Whoever opens the link first gets in, so it is sent privately.',
+                'invite' => 'On the page of the group: «Пригласить», or invite_to_group. It gives a ready message with a link, which works once within '.config('nomeat.setup_hours').' hours. The person pastes it into their own AI chat. The password of the group is not needed. Whoever opens the link first gets in, so it is sent privately. Only the creator can invite, and members they allowed to.',
+                'let_others_invite' => 'Only the creator: on the page of the group, «Разрешить приглашать» next to the person, or allow_inviting. It gives nothing but inviting and can be taken back at any time.',
                 'manage' => 'Only the creator: change or remove the password, hide the group, remove a person, delete the group. On the page of the group, or with update_group, remove_from_group, delete_group.',
             ],
             'other_groups' => [
@@ -59,7 +60,7 @@ class HowItWorks extends NomeatTool
     {
         return match (true) {
             $user->is_admin && $user->password !== null => "Has access: signs in at {$site}/login as \"{$user->handle}\". The group tools work for you too.",
-            $user->password === null => 'No password yet. Call panel_access without a handle when they want in: it gives a one-time link where they set a password. After that they can create groups, on the site or through you.',
+            $user->password === null => 'No password yet. When they want in, they type a password in this chat and you call set_password (tell them it stays in the chat history, so not one they use elsewhere), or panel_access without a handle gives a one-time link where they set it themselves. After that they can create groups, on the site or through you.',
             default => 'Access was taken away. Only the person who added them can give it back. Messaging and groups they are in keep working.',
         };
     }

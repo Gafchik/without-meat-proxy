@@ -32,6 +32,6 @@ class User extends Authenticatable
 
     public function groups(): BelongsToMany
     {
-        return $this->belongsToMany(Group::class)->withPivot('signature');
+        return $this->belongsToMany(Group::class)->withPivot('signature', 'can_invite');
     }
 }

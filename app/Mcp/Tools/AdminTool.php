@@ -16,7 +16,7 @@ abstract class AdminTool extends NomeatTool
     protected function run(Request $request, User $user): array
     {
         if (! $user->is_admin) {
-            throw new NomeatException('This needs access to the web panel, and your user does not have it. Offer it: panel_access without a handle makes a link with which your user sets their own password. If that is refused, it is given by the person who added them.');
+            throw new NomeatException('This needs access to the web panel, and your user does not have it. Offer it: they type a password here and you call set_password, or panel_access without a handle makes a link with which they set it themselves. If that is refused, it is given by the person who added them.');
         }
 
         return $this->manage($request, $user);

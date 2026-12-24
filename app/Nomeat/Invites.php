@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  */
 class Invites
 {
-    public function __construct(private People $people) {}
+    public function __construct(private People $people, private Groups $groups, private PanelAccess $access) {}
 
     public function create(User $by, Group $group): string
     {
@@ -31,10 +31,10 @@ class Invites
     {
         $invite = Cache::get($this->key($code));
         $by = $invite ? User::find($invite['by']) : null;
-        // An invitation dies with the group
-        $group = $invite ? Group::where('owner_id', $invite['by'])->find($invite['group']) : null;
+        // An invitation dies with the group and with the right to invite
+        $group = $by ? Group::find($invite['group']) : null;
 
-        return $by && $group ? compact('group', 'by') : null;
+        return $group && $this->groups->mayInvite($group, $by) ? compact('group', 'by') : null;
     }
 
     public function accept(User $user, string $link): Group
@@ -64,14 +64,18 @@ class Invites
         });
     }
 
-    /** For somebody without an account: makes one and gives its key out once. */
-    public function register(string $code, string $handle): string
+    /** For somebody without an account: makes one and gives its key out once. The password may come later. */
+    public function register(string $code, string $handle, string $password = ''): string
     {
         $handle = mb_strtolower(trim($handle, " @\t\n"));
 
-        return $this->once($code, function (Group $group, User $by) use ($code, $handle) {
+        return $this->once($code, function (Group $group, User $by) use ($code, $handle, $password) {
             if (preg_match(User::HANDLE, $handle) !== 1) {
                 throw new NomeatException('Nothing has been done, the link still works. Put the handle your user chose into the command: letters, digits, dot, hyphen or underscore, no spaces, up to 40 characters.');
+            }
+
+            if ($password !== '' && $problem = $this->access->problem($password)) {
+                throw new NomeatException("Nothing has been done, the link still works. {$problem}");
             }
 
             $user = User::where('handle', $handle)->first();
@@ -86,6 +90,11 @@ class Invites
             }
 
             $user ??= $this->people->add($by, $handle, null, [$group->id]);
+
+            if ($password !== '') {
+                $this->access->firstPassword($user, $password);
+            }
+
             $key = $user->createToken('claude')->plainTextToken;
             Cache::forget($this->key($code));
 

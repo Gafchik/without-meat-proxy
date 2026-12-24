@@ -109,6 +109,26 @@ class Groups
         return $group->owner_id === $user->id ? $group : throw new NomeatException("Only the creator of the group \"{$group->name}\" can do this, and that is not your user.");
     }
 
+    /** The creator and the members they allowed to. */
+    public function mayInvite(Group $group, User $user): bool
+    {
+        return $group->owner_id === $user->id
+            || $group->members()->whereKey($user->id)->wherePivot('can_invite', true)->exists();
+    }
+
+    public function inviting(User $user, string $name): Group
+    {
+        $group = $this->ofUser($user, $name);
+
+        return $this->mayInvite($group, $user) ? $group : throw new NomeatException("Your user may not invite people into \"{$group->name}\". Its creator can allow it, by asking their AI (allow_inviting) or on the page of the group.");
+    }
+
+    /** Leaving or being removed takes the right away together with the membership. */
+    public function allowInviting(Group $group, User $member, bool $allow): void
+    {
+        $group->members()->updateExistingPivot($member->id, ['can_invite' => $allow]);
+    }
+
     /** @return Collection<int, Group> */
     public function ofSession(LinkSession $session): Collection
     {

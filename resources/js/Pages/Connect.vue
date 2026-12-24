@@ -35,7 +35,7 @@ const reveal = () => router.post(`/connect/${props.code}`, {}, {
         <p class="muted mt-3">Потом на странице группы нажми «Подключить мой чат».</p>
       </template>
       <template v-else>
-        <p class="mb-2 text-sm">Вставь это в свой чат в Claude Code или Codex, дальше он всё сделает сам. Аккаунт не нужен, хватит имени:</p>
+        <p class="mb-2 text-sm">Вставь это в свой чат в Claude Code или Codex, дальше он всё сделает сам. Он спросит имя и, если хочешь, пароль для сайта:</p>
         <CopyBox :text="message" />
         <p class="mt-5 text-sm">Уже есть аккаунт, а чат ещё не подключён? <Link href="/login" class="underline">Войди</Link>, и вернёшься сюда.<template v-if="registration"> Нет аккаунта? Можно <Link href="/register" class="underline">зарегистрироваться</Link> и здесь.</template></p>
       </template>

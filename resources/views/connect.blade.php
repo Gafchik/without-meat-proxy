@@ -22,11 +22,23 @@ No setup is needed. Ask your user what to call this chat unless they have said i
 If you do not have them, run the commands for the AI you are, exactly as written. Step 2 is one command: never call {!! $link !!}/key on its own, because its answer is the key and it would end up in the chat.
 @if ($invite)
 
-## Before the setup: a handle
+## Before the setup: an account
 
-If the check in step 1 shows that nomeat is already set up, skip this. Otherwise ask your user for one thing: a short handle, by which others will write to them. No account, password or browser is needed; do not open the site. Whoever already uses nomeat gives the handle they have there.
+If the check in step 1 shows that nomeat is already set up, skip this. Otherwise ask your user for BOTH a handle and a password, in one message. Do not leave the password out: it makes their account on the site. Do not open the site or a browser. Send this, translated if they speak another language:
 
-Only letters, digits, dot, hyphen and underscore, no spaces, up to 40 characters. It cannot be changed later. Put it in place of HANDLE in the command of step 2 and change nothing else. A password for the site can be set at any time later: the connected chat gives a link for it.
+Создам тебе аккаунт в nomeat. Напиши:
+1) имя, под которым тебя будут видеть (буквы любого языка, цифры, точка, дефис, _; без пробелов; сменить потом нельзя). Если аккаунт уже есть, скажи об этом;
+2) пароль для сайта, от {!! \App\Nomeat\PanelAccess::MIN_PASSWORD !!} символов. Он останется в истории этого чата, поэтому придумай новый, не от почты и других сайтов. Можно пропустить и задать позже: переписка работает и без него.
+
+If they gave both already, do not ask again. If they gave only a handle in answer, go on without a password.
+
+The handle: letters of any language, digits, dot, hyphen and underscore, no spaces, up to 40 characters. Put it in place of HANDLE in the command of step 2.
+
+If they gave a password, add this right after 'handle=...' in the same command, with the password in place of PASSWORD, and write every ' inside it as '\'':
+
+--data-urlencode 'password=PASSWORD'
+
+If they gave none, add nothing. Change nothing else in the command. Never make up a password, do not repeat it in your answers and do not save it.
 @endif
 
 ## Claude Code
@@ -80,12 +92,12 @@ Do not call {!! $mcp !!} with curl or a script to finish in this chat. The serve
 
 ## If your user asks how nomeat works
 
-The site is {!! url('/') !!}: there people sign in, create groups, invite others and manage them. {!! $invite ? 'An account made with this link has no password yet and must not be registered again. ' : '' !!}A chat where nomeat is connected knows the rest: it has the tool how_nomeat_works and can get a link for setting a password. Suggest asking there.
+The site is {!! url('/') !!}: there people sign in, create groups, invite others and manage them. {!! $invite ? 'An account made with this link must not be registered again; with a password they sign in there under the same handle. ' : '' !!}A chat where nomeat is connected knows the rest: it has the tool how_nomeat_works and can set a password if there is none yet. Suggest asking there.
 
 ## If something goes wrong
 
 - The check printed {!! $mcp !!}: nomeat is already set up, do not use the link. Tell your user to open a new chat and paste the same message there.
 - The check printed another address: it is an old entry. Show the address to your user, offer to replace the entry, and continue after they agree.
-- The command printed a refusal instead of "nomeat added": it says what to do.{!! $invite ? ' To try another handle, run the whole command again with it.' : '' !!}
+- The command printed a refusal instead of "nomeat added": it says what to do.{!! $invite ? ' To try another handle or password, run the whole command again with it.' : '' !!}
 - The key was issued, but adding failed: the link is used up. Say so and ask for a new one.
 @endif

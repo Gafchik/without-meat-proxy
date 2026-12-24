@@ -24,7 +24,7 @@ class Group extends Model
 
     public function members(): BelongsToMany
     {
-        return $this->belongsToMany(User::class)->withPivot('signature');
+        return $this->belongsToMany(User::class)->withPivot('signature', 'can_invite');
     }
 
     /** Sessions that entered explicitly. Dispatchers are in all groups of their person and are not stored. */

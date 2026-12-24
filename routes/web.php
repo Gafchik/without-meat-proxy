@@ -40,6 +40,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::put('/groups/{id}/visibility', [GroupController::class, 'visibility']);
     Route::delete('/groups/{id}', [GroupController::class, 'destroy']);
     Route::post('/groups/{id}/invites', [GroupController::class, 'invite']);
+    Route::put('/groups/{id}/members/{userId}/inviting', [GroupController::class, 'allowInviting']);
     Route::delete('/groups/{id}/members/{userId}', [GroupController::class, 'removeMember']);
 
     Route::put('/groups/{id}/signature', [GroupController::class, 'sign']);

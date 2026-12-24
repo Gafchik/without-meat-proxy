@@ -22,6 +22,7 @@ function sign(member) {
 const saveSignature = () => signature.put(`/groups/${props.group.id}/signature`, { preserveScroll: true, onSuccess: () => (signing.value = false) })
 
 const invite = () => router.post(`/groups/${props.group.id}/invites`, {}, { preserveScroll: true })
+const allowInviting = member => router.put(`/groups/${props.group.id}/members/${member.id}/inviting`, { allow: !member.can_invite }, { preserveScroll: true })
 const connect = () => router.post(`/groups/${props.group.id}/connect`, {}, { preserveScroll: true })
 
 const url = computed(() => `/groups/${props.group.id}`)
@@ -64,7 +65,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <span v-if="!group.listed" class="tag">скрытая</span>
     <div class="ml-auto flex flex-wrap gap-2">
       <button type="button" class="btn btn-main" @click="connect">Подключить мой чат</button>
-      <button v-if="group.is_mine" type="button" class="btn btn-plain" @click="invite">Пригласить</button>
+      <button v-if="group.can_invite" type="button" class="btn btn-plain" @click="invite">Пригласить</button>
     </div>
   </div>
 
@@ -74,8 +75,12 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
         <h2 class="min-w-0 font-medium break-words">{{ member.name }}</h2>
         <span class="muted whitespace-nowrap">{{ member.handle }}</span>
         <span v-if="member.is_owner" class="tag">создатель</span>
+        <span v-else-if="member.can_invite" class="tag">может приглашать</span>
         <button v-if="member.is_me" type="button" class="btn btn-plain ml-auto -my-2" @click="sign(member)">Моя подпись</button>
-        <button v-if="group.is_mine && !member.is_owner" type="button" class="btn btn-danger ml-auto -my-2" @click="removing = member">Убрать</button>
+        <div v-if="group.is_mine && !member.is_owner" class="ml-auto -my-2 flex flex-wrap gap-2">
+          <button type="button" class="btn btn-plain" @click="allowInviting(member)">{{ member.can_invite ? 'Запретить приглашать' : 'Разрешить приглашать' }}</button>
+          <button type="button" class="btn btn-danger" @click="removing = member">Убрать</button>
+        </div>
       </div>
       <ul v-if="member.sessions.length" class="mt-3 space-y-2">
         <li v-for="session in member.sessions" :key="session.name" class="flex items-baseline gap-2 text-sm">
