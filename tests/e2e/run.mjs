@@ -205,20 +205,23 @@ try {
   // Management: nothing without panel access, then an invitation all the way to a working key
   assert.match((await a('create_group', { name: `${G}x` })).error, /web panel/)
   artisan('nomeat:admin', A)
-  const guest = await a('add_person', { handle: C, groups: [G] })
+  const guest = await a('invite_to_group', { handle: C, group: G })
   assert.match(guest.link, /\/connect\/\w{48}$/)
   assert.ok((await a('send_message', { session: 'ревью', to: B, text: guest.link })).error)
-  const page = await fetch(guest.link)
-  const cookies = page.headers.getSetCookie().map(x => x.split(';')[0])
-  const xsrf = decodeURIComponent(cookies.find(x => x.startsWith('XSRF-TOKEN=')).slice(11))
-  const shown = await fetch(guest.link, { method: 'POST', headers: { Cookie: cookies.join('; '), 'X-XSRF-TOKEN': xsrf, Referer: guest.link } })
-  const key = (await shown.text()).match(/Bearer (\d+(?:\||\\u007C)\w+)/)[1].replace('\\u007C', '|')
+  // The person's AI reads plain text and runs the command from it exactly as written, only with its own settings folder
+  const guide = await (await fetch(guest.link)).text()
+  const home = mkdtempSync(path(tmpdir(), 'nomeat-invite-'))
+  const command = guide.split('\n').find(line => line.startsWith('mkdir') && line.includes('/key'))
+  assert.equal(execFileSync('sh', ['-c', command], { encoding: 'utf8', env: { ...process.env, CODEX_HOME: home } }).trim(), 'nomeat added')
+  const key = readFileSync(path(home, 'config.toml'), 'utf8').match(/Bearer (\d+\|\w+)" }/)[1]
+  rmSync(home, { recursive: true })
+  assert.equal((await fetch(`${guest.link}/key`, { method: 'POST' })).status, 404)
   const c = caller(key)
   assert.deepEqual((await c('list_peers')).groups.map(g => g.group), [G])
   assert.match((await a('remove_from_group', { group: G, handle: C })).status, /Nothing/)
   assert.equal((await a('remove_from_group', { group: G, handle: C, confirm: true })).removed, C)
   assert.deepEqual((await c('list_peers')).groups, [])
-  step('Клод админа пригласил человека по ссылке и убрал его из группы')
+  step('человек подключился по ссылке в группу, его ИИ выполнил команду сам, потом его убрали')
 
   // The loop that wakes Codex, run exactly as delivered; a stand-in for the codex command writes down what it was asked to queue
   const box = mkdtempSync(path(tmpdir(), 'nomeat-codex-'))

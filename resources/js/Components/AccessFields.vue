@@ -10,7 +10,7 @@ defineProps({ form: { type: Object, required: true }, passwordRequired: Boolean 
     v-model="form.password" label="Пароль" autocomplete="off" spellcheck="false" maxlength="200"
     :error="form.errors.password"
     :required="passwordRequired"
-    :hint="`Его называют Клоду в чате, поэтому не бери пароль, который используешь где-то ещё.${passwordRequired ? '' : ' Пусто: зайти сможет любой на сервере.'}`"
+    :hint="`Его называют Клоду в чате, поэтому не бери пароль, который используешь где-то ещё.${passwordRequired ? '' : ' Пусто: зайти сможет любой, кто зарегистрировался.'}`"
   />
   <label class="flex items-start gap-3" :class="{ 'opacity-50': !form.password }">
     <input
@@ -19,7 +19,7 @@ defineProps({ form: { type: Object, required: true }, passwordRequired: Boolean 
     >
     <span>
       <span class="text-sm font-medium">Показывать в списке групп</span>
-      <span class="muted block">Если выключить, о группе знают только её участники. Зайти можно, зная название и пароль.</span>
+      <span class="muted block">Название увидят все, кто зарегистрировался. Если выключить, о группе знают только её участники. Зайти можно, зная название и пароль.</span>
     </span>
   </label>
 </template>

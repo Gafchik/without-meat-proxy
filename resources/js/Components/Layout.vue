@@ -46,12 +46,12 @@ onUnmounted(router.on('flash', ({ detail }) => {
     <slot />
   </main>
 
-  <Modal v-model="showSecret" :title="secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : `Команда для подключения: ${secret?.handle}`">
+  <Modal v-model="showSecret" :title="secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : `Ссылка для подключения: ${secret?.handle}`">
     <div class="space-y-4">
       <p v-if="secret.kind === 'panel'" class="text-sm">Отправь ссылку этому человеку. По ней он сам задаст пароль. Ссылка сработает один раз и живёт сутки.</p>
-      <p v-else class="text-sm">Её надо один раз выполнить в терминале, потом открыть новый чат и сказать: «подключись к nomeat как дежурный».</p>
-      <CopyBox :text="secret.text" />
-      <p class="muted">Показываю один раз. Внутри личный ключ, поэтому отправляй только лично.</p>
+      <p v-else class="text-sm">Отправь это сообщение человеку, а он вставит его в свой чат. Его Claude или GPT прочитает инструкцию и подключится сам.</p>
+      <CopyBox :text="secret.kind === 'panel' ? secret.text : `Подключись к nomeat. Инструкция: curl -s ${secret.text}`" />
+      <p class="muted">Показываю один раз. Ссылка личная, работает один раз и живёт сутки, поэтому отправляй только лично.</p>
       <button type="button" class="btn btn-main" @click="showSecret = false">Готово</button>
     </div>
   </Modal>

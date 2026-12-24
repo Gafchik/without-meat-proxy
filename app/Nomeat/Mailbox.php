@@ -42,6 +42,10 @@ class Mailbox
                 $key = Str::random(32);
             }
 
+            if ($session === null && LinkSession::where('user_id', $user->id)->count() >= config('nomeat.max_sessions')) {
+                throw new NomeatException('Your user already has '.config('nomeat.max_sessions').' sessions, which is the limit. Offer to delete old ones with delete_session, or connect under an existing name.');
+            }
+
             $session ??= new LinkSession(['user_id' => $user->id, 'name' => $name]);
             $session->key_hash = hash('sha256', $key);
             $session->about = $about ?? $session->about;

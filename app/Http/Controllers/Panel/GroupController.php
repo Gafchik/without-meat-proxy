@@ -9,6 +9,7 @@ use App\Models\LinkSession;
 use App\Models\Note;
 use App\Models\User;
 use App\Nomeat\Groups;
+use App\Nomeat\Invites;
 use App\Nomeat\MeatCounter;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Notes;
@@ -34,6 +35,9 @@ class GroupController extends Controller
 
                 return ['total' => $week['total'], 'levels' => (object) $week['groups']->map(fn (array $meat) => $meat['level'])->all()];
             },
+            'connected' => fn () => $request->user()->tokens()->exists(),
+            'joinable' => fn () => $this->groups->joinable($request->user())
+                ->map(fn (Group $group) => ['name' => $group->name, 'has_password' => $group->password !== null]),
             'groups' => fn () => $request->user()->groups()->withCount('members')->orderBy('name')->get()
                 ->map(fn (Group $group) => [
                     ...$this->summary($group, $request->user()),
@@ -105,9 +109,36 @@ class GroupController extends Controller
             ...$this->accessMessages(),
         ]);
 
-        $group = $this->groups->create($request->user(), $data['name'], $data['password'] ?? null, $request->boolean('listed'));
+        try {
+            $group = $this->groups->create($request->user(), $data['name'], $data['password'] ?? null, $request->boolean('listed'));
+        } catch (NomeatException) {
+            return back()->withErrors(['name' => 'У тебя уже '.config('nomeat.max_groups').' групп, больше нельзя. Удали ненужную.']);
+        }
 
         return redirect("/groups/{$group->id}");
+    }
+
+    public function join(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['name' => ['required', 'string', 'max:40'], 'password' => ['nullable', 'string', 'max:200']], ['name.*' => 'Напиши название группы.', 'password.*' => 'Пароль слишком длинный.']);
+
+        try {
+            $group = $this->groups->enter($request->user(), $data['name'], $data['password'] ?? null);
+        } catch (NomeatException) {
+            // One text for every reason, so hidden groups cannot be discovered
+            return back()->withErrors(['password' => 'Не вышло: такой группы нет или пароль не подходит. После нескольких ошибок вход закрывается на 10 минут.']);
+        }
+
+        return redirect("/groups/{$group->id}");
+    }
+
+    public function leave(Request $request, int $id): RedirectResponse
+    {
+        $group = $this->visible($request, $id);
+        abort_if($group->owner_id === $request->user()->id, 422);
+        $this->groups->remove($group, $request->user());
+
+        return redirect('/groups');
     }
 
     public function update(Request $request, int $id): RedirectResponse
@@ -124,6 +155,24 @@ class GroupController extends Controller
     {
         $group = $this->managed($request, $id);
         $group->update(['listed' => $request->boolean('listed') || $group->password === null]);
+
+        return back();
+    }
+
+    public function invite(Request $request, int $id, Invites $invites): RedirectResponse
+    {
+        $group = $this->managed($request, $id);
+        $request->merge(['handle' => mb_strtolower(trim((string) $request->input('handle')))]);
+        $handle = $request->validate(['handle' => ['required', 'string', 'regex:'.User::HANDLE]], [
+            'handle.required' => 'Нужно короткое имя.',
+            'handle.*' => 'Без пробелов: буквы, цифры, точка, дефис, подчёркивание.',
+        ])['handle'];
+
+        try {
+            Inertia::flash('secret', ['kind' => 'connect', 'handle' => $handle, 'text' => $invites->create($request->user(), $group, $handle)]);
+        } catch (NomeatException) {
+            return back()->withErrors(['handle' => 'Не вышло: этот человек уже в группе, или ты уже пригласил слишком много людей.']);
+        }
 
         return back();
     }

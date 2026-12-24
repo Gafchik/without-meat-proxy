@@ -1,7 +1,8 @@
 <script setup>
-import { Head, useForm } from '@inertiajs/vue3'
+import { Head, Link, useForm } from '@inertiajs/vue3'
 import Field from '../Components/Field.vue'
 
+defineProps({ registration: Boolean })
 const form = useForm({ handle: '', password: '' })
 const submit = () => form.post('/login', { onError: () => form.reset('password') })
 </script>
@@ -16,5 +17,6 @@ const submit = () => form.post('/login', { onError: () => form.reset('password')
       <Field v-model="form.password" label="Пароль" type="password" name="password" autocomplete="current-password" required :error="form.errors.password" />
       <button class="btn btn-main w-full" :disabled="form.processing">Войти</button>
     </form>
+    <p v-if="registration" class="mt-5 text-center text-sm">Впервые здесь? <Link href="/register" class="underline">Зарегистрироваться</Link></p>
   </main>
 </template>

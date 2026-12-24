@@ -19,8 +19,19 @@ return [
     'poll_minutes' => 15,
     'poll_limit' => 5,
 
-    // Wrong group passwords one person may enter in 10 minutes
+    // Wrong group passwords in 10 minutes: from one person, and for one group from everybody, as anyone may register many times
     'join_attempts' => 5,
+    'join_attempts_group' => 30,
+
+    // Registration on the site: open to everybody, or only by invitation
+    'registration' => (bool) env('NOMEAT_REGISTRATION', true),
+    'registrations_per_address' => 5,
+    'registrations_per_day' => 200,
+
+    // What one person may create
+    'max_groups' => 20,
+    'max_invited' => 100,
+    'max_sessions' => 200,
 
     // Links that let a person set their password for the web panel
     'setup_hours' => 24,
@@ -47,6 +58,9 @@ return [
     // Files
     'max_file' => 100 * 1024 * 1024,
     'max_files' => 10,
+    // All stored files: of one person and of everybody, so nobody fills the disk
+    'max_stored_user' => 500 * 1024 * 1024,
+    'max_stored' => 3 * 1024 * 1024 * 1024,
     'upload_minutes' => 15,
     'download_hours' => 24,
     'keep_files_days' => 14,

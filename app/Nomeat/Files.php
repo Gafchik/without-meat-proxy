@@ -28,6 +28,8 @@ class Files
             throw new NomeatException('Too many files in 10 minutes. Wait, or send them as one archive.');
         }
 
+        $this->ensureSpace($session->user_id, 1);
+
         $attachment = Attachment::create(['user_id' => $session->user_id, 'name' => $this->safeName($name)]);
 
         return ['attachment' => $attachment, 'url' => $this->sign('files.upload', $attachment, now()->addMinutes(config('nomeat.upload_minutes')))];
@@ -55,6 +57,14 @@ class Files
             throw new NomeatException($size === 0 ? 'The file is empty, check the path.' : 'The file is larger than '.Number::fileSize($max).'. Compress it or send only the relevant part.');
         }
 
+        try {
+            $this->ensureSpace($attachment->user_id, $size);
+        } catch (NomeatException $e) {
+            Attachment::whereKey($attachment->id)->update(['uploaded_at' => null]);
+
+            throw $e;
+        }
+
         rewind($target);
         $this->disk()->writeStream($attachment->path(), $target);
         $attachment->update(['size' => $size]);
@@ -62,6 +72,19 @@ class Files
         rewind($target);
 
         return $this->secrets->find((string) stream_get_contents($target, self::SCAN_BYTES));
+    }
+
+    private function ensureSpace(?int $userId, int $bytes): void
+    {
+        $stored = Attachment::whereNull('purged_at');
+
+        if ((clone $stored)->where('user_id', $userId)->sum('size') + $bytes > config('nomeat.max_stored_user')) {
+            throw new NomeatException('Your user already keeps '.Number::fileSize(config('nomeat.max_stored_user')).' of files here, which is the limit. Files are deleted after '.config('nomeat.keep_files_days').' days; until then send smaller ones or only the relevant part.');
+        }
+
+        if ($stored->sum('size') + $bytes > config('nomeat.max_stored')) {
+            throw new NomeatException('The server has no room for files now. Send the relevant part as text, and tell your user.');
+        }
     }
 
     /** @param list<string> $ids */

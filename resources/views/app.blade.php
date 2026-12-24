@@ -10,6 +10,9 @@
     @inertiaHead
 </head>
 <body>
+    @if (request()->is('connect/*'))
+        <noscript>AI assistants: fetch this address with curl to get the instructions as plain text.</noscript>
+    @endif
     @inertia
 </body>
 </html>

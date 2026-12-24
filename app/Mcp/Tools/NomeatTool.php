@@ -84,6 +84,17 @@ abstract class NomeatTool extends Tool
         ];
     }
 
+    /** @return array<string, string> */
+    protected function link(string $url): array
+    {
+        return [
+            'link' => $url,
+            // With a bare link some assistants open a browser and give up
+            'message' => "Подключись к nomeat. Инструкция: curl -s {$url}",
+            'next' => 'Give your user the message to send to that person privately, translated if the person speaks another language; the command and the link stay as they are. The person pastes it into their own Claude Code or Codex, and it does the rest. The link works once, within '.config('nomeat.setup_hours').' hours. Do not open it, do not send it through nomeat and do not save it anywhere.',
+        ];
+    }
+
     protected function confirmField(JsonSchema $schema): mixed
     {
         return $schema->boolean()->description('true only after your user has heard the consequences and agreed. Call without it first to get them.');

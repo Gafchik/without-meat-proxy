@@ -26,10 +26,10 @@ const options = { preserveScroll: true }
 
 const command = person => person.is_me || !person.connected
   ? router.post(`/people/${person.id}/command`, {}, options)
-  : ask('Выдать новую команду?', `Старый ключ (${person.handle}) перестанет работать, и nomeat придётся подключить заново.`, 'Выдать', () => router.post(`/people/${person.id}/command`, {}, options))
+  : ask('Выдать новую ссылку?', `Старый ключ (${person.handle}) перестанет работать, и nomeat придётся подключить заново.`, 'Выдать', () => router.post(`/people/${person.id}/command`, {}, options))
 const givePanel = person => router.post(`/people/${person.id}/panel`, {}, options)
 const takePanel = person => ask('Забрать доступ в панель?', `${person.name} больше не сможет войти в панель. Переписка Клодов продолжит работать.`, 'Забрать', () => router.delete(`/people/${person.id}/panel`, options))
-const disconnect = person => ask('Отключить?', `Ключ, доступ в панель и группы (${person.handle}) пропадут. Переписка останется. Потом можно выдать новую команду.`, 'Отключить', () => router.delete(`/people/${person.id}`, options))
+const disconnect = person => ask('Отключить?', `Ключ, доступ в панель и группы (${person.handle}) пропадут. Переписка останется. Потом можно выдать новую ссылку.`, 'Отключить', () => router.delete(`/people/${person.id}`, options))
 </script>
 
 <template>
@@ -51,7 +51,7 @@ const disconnect = person => ask('Отключить?', `Ключ, доступ 
       </div>
       <p class="muted mt-1">{{ person.groups.length ? `Общие группы: ${person.groups.join(', ')}` : 'Общих групп нет' }}</p>
       <div v-if="person.is_me || person.is_mine" class="mt-3 flex flex-wrap gap-2">
-        <button type="button" class="btn btn-plain" @click="command(person)">Команда для подключения</button>
+        <button type="button" class="btn btn-plain" @click="command(person)">Ссылка для подключения</button>
         <button v-if="person.is_me" type="button" class="btn btn-plain" @click="rename(person)">Изменить имя</button>
         <template v-if="person.is_mine">
           <button type="button" class="btn btn-plain" @click="givePanel(person)">{{ person.is_admin ? 'Новая ссылка в панель' : 'Дать доступ в панель' }}</button>

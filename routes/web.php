@@ -16,6 +16,8 @@ Route::redirect('/', '/groups');
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
+    Route::get('/register', [AuthController::class, 'registration']);
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:20,1');
 });
 
 Route::middleware('throttle:20,1')->group(function () {
@@ -30,10 +32,13 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
     Route::get('/groups', [GroupController::class, 'index']);
     Route::post('/groups', [GroupController::class, 'store']);
+    Route::post('/groups/join', [GroupController::class, 'join']);
+    Route::post('/groups/{id}/leave', [GroupController::class, 'leave']);
     Route::get('/groups/{id}', [GroupController::class, 'show']);
     Route::put('/groups/{id}', [GroupController::class, 'update']);
     Route::put('/groups/{id}/visibility', [GroupController::class, 'visibility']);
     Route::delete('/groups/{id}', [GroupController::class, 'destroy']);
+    Route::post('/groups/{id}/invites', [GroupController::class, 'invite']);
     Route::delete('/groups/{id}/members/{userId}', [GroupController::class, 'removeMember']);
 
     Route::put('/groups/{id}/signature', [GroupController::class, 'sign']);

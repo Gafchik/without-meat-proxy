@@ -24,6 +24,10 @@ class Groups
 
     public function create(User $owner, string $name, ?string $password, bool $listed): Group
     {
+        if (Group::where('owner_id', $owner->id)->count() >= config('nomeat.max_groups')) {
+            throw new NomeatException('Your user already has '.config('nomeat.max_groups').' groups, which is the limit. One of them can be deleted first.');
+        }
+
         return DB::transaction(function () use ($owner, $name, $password, $listed) {
             $group = Group::create([
                 'name' => $this->normalize($name),
@@ -46,15 +50,21 @@ class Groups
 
     public function join(LinkSession $session, string $name, ?string $password): Group
     {
-        $user = $session->user;
-        $name = $this->normalize($name);
-        $group = $user->groups()->where('name', $name)->first() ?? $this->admit($user, $name, $password);
+        $group = $this->enter($session->user, $name, $password);
 
         if (! $session->isDispatcher()) {
             $group->sessions()->syncWithoutDetaching([$session->id]);
         }
 
         return $group;
+    }
+
+    /** The person becomes a member; their dispatcher is in at once, other sessions enter on request. */
+    public function enter(User $user, string $name, ?string $password): Group
+    {
+        $name = $this->normalize($name);
+
+        return $user->groups()->where('name', $name)->first() ?? $this->admit($user, $name, $password);
     }
 
     public function leave(LinkSession $session, string $name, bool $everywhere): Group
@@ -151,7 +161,10 @@ class Groups
             // Counted before the check, so parallel attempts cannot slip through
             $key = "nomeat:join:{$user->id}";
 
-            if (RateLimiter::hit($key, 600) > config('nomeat.join_attempts')) {
+            // Kept for missing groups too, otherwise the pause would tell that a hidden group exists
+            $groupKey = 'nomeat:join-group:'.hash('sha256', $name);
+
+            if (RateLimiter::hit($key, 600) > config('nomeat.join_attempts') || RateLimiter::hit($groupKey, 600) > config('nomeat.join_attempts_group')) {
                 throw new NomeatException('Too many wrong passwords. Joining is paused for up to 10 minutes; tell your user.');
             }
 
@@ -163,6 +176,7 @@ class Groups
             }
 
             RateLimiter::decrement($key, 600);
+            RateLimiter::decrement($groupKey, 600);
         }
 
         $group->members()->syncWithoutDetaching([$user->id]);

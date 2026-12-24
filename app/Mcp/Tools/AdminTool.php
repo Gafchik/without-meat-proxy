@@ -16,7 +16,7 @@ abstract class AdminTool extends NomeatTool
     protected function run(Request $request, User $user): array
     {
         if (! $user->is_admin) {
-            throw new NomeatException("This needs access to the web panel, and your user does not have it. It is given by the person who added them, or on the server itself with: php artisan nomeat:admin {$user->handle}");
+            throw new NomeatException('This needs access to the web panel, and your user does not have it. Offer it: panel_access without a handle makes a link with which your user sets their own password. If that is refused, it is given by the person who added them.');
         }
 
         return $this->manage($request, $user);
@@ -34,14 +34,5 @@ abstract class AdminTool extends NomeatTool
 
         return User::where('invited_by', $user->id)->where('handle', $handle)->first()
             ?? throw new NomeatException("Your user has not added anyone called \"{$handle}\", and only whoever added a person can manage them. Check list_people.");
-    }
-
-    /** @return array<string, string> */
-    protected function link(string $url): array
-    {
-        return [
-            'link' => $url,
-            'next' => 'Give the link to your user: they send it to that person privately. It works once, within '.config('nomeat.setup_hours').' hours. Do not open it, do not send it through nomeat and do not save it anywhere.',
-        ];
     }
 }

@@ -45,6 +45,10 @@ class People
     /** @param list<int> $groupIds groups of the person who adds */
     public function add(User $by, string $handle, ?string $name, array $groupIds): User
     {
+        if (User::where('invited_by', $by->id)->count() >= config('nomeat.max_invited')) {
+            throw new NomeatException('Your user has already added '.config('nomeat.max_invited').' people, which is the limit. Others can register on the site themselves.');
+        }
+
         return DB::transaction(function () use ($by, $handle, $name, $groupIds) {
             $user = User::create(['handle' => $handle, 'name' => $name ?? $handle, 'invited_by' => $by->id]);
             $user->groups()->attach($groupIds);
@@ -53,13 +57,15 @@ class People
         });
     }
 
-    /** Shown once in the panel and on the page behind a connect link; never given to Claude. */
-    public function command(User $user): string
+    /** Shown once on the page behind a connect link; never given to Claude. */
+    public function command(string $key): string
     {
-        $token = $user->createToken('claude')->plainTextToken;
-        $url = rtrim(config('app.url'), '/').'/mcp';
+        return "claude mcp add --scope user --transport http nomeat {$this->mcpUrl()} --header \"Authorization: Bearer {$key}\"";
+    }
 
-        return "claude mcp add --scope user --transport http nomeat {$url} --header \"Authorization: Bearer {$token}\"";
+    public function mcpUrl(): string
+    {
+        return rtrim(config('app.url'), '/').'/mcp';
     }
 
     /** A lost key should stop working, but one's own open chats must not. */
@@ -70,12 +76,14 @@ class People
         }
     }
 
-    /** One-time link to a page with the command. A newer link replaces the older one. */
-    public function connectLink(User $user): string
+    /** One-time link that connects nomeat: Claude can follow it by itself, and a person gets a page. A newer link replaces the older one. */
+    public function connectLink(User $user, ?Group $group = null): string
     {
         $code = Str::random(48);
         Cache::put($this->linkKey($code), $user->id, now()->addHours(config('nomeat.setup_hours')));
         Cache::put($this->latestKey($user), $this->linkKey($code), now()->addHours(config('nomeat.setup_hours')));
+
+        Cache::put($this->linkKey($code).':group', $group?->id, now()->addHours(config('nomeat.setup_hours')));
 
         return url("/connect/{$code}");
     }
@@ -87,16 +95,24 @@ class People
         return $user && Cache::get($this->latestKey($user)) === $this->linkKey($code) ? $user : null;
     }
 
+    /** The group the link leads to, while the person is still in it. */
+    public function linkGroup(string $code): ?Group
+    {
+        return $this->linkOwner($code)?->groups()->find(Cache::get($this->linkKey($code).':group'));
+    }
+
+    /** Gives the key out once. */
     public function useLink(string $code): ?string
     {
         $user = $this->linkOwner($code);
 
-        return $user && Cache::pull($this->linkKey($code)) !== null ? $this->command($user) : null;
+        return $user && Cache::pull($this->linkKey($code)) !== null ? $user->createToken('claude')->plainTextToken : null;
     }
 
     public function revokePanel(User $user): void
     {
-        $user->update(['is_admin' => false, 'password' => null]);
+        // Not null: without any password a person may get their own link to the panel
+        $user->update(['is_admin' => false, 'password' => Str::random(40)]);
     }
 
     /** The person's messages stay in other people's threads, so the account itself is kept. */
@@ -104,7 +120,7 @@ class People
     {
         DB::transaction(function () use ($user) {
             $user->tokens()->delete();
-            $user->update(['is_admin' => false, 'password' => null, 'telegram_id' => null]);
+            $user->update(['is_admin' => false, 'password' => Str::random(40), 'telegram_id' => null]);
             $user->groups()->get()->reject(fn (Group $group) => $group->owner_id === $user->id)->each(fn (Group $group) => $this->groups->remove($group, $user));
         });
         Cache::forget($this->latestKey($user));

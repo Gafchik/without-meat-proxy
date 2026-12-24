@@ -120,7 +120,7 @@ class PanelTest extends TestCase
         $this->assertSame($this->zhenya->id, Group::firstWhere('name', 'новая')->owner_id);
     }
 
-    public function test_new_person_gets_a_working_command(): void
+    public function test_new_person_gets_a_link_that_connects_them(): void
     {
         $this->signIn($this->zhenya)->post('/people', ['handle' => 'олег', 'groups' => [$this->orbita->id]])->assertSessionHasNoErrors();
 
@@ -128,9 +128,10 @@ class PanelTest extends TestCase
         $this->assertSame(['orbita'], $oleg->groups()->pluck('name')->all());
 
         $text = $this->flashed()['text'];
-        $this->assertSame(1, preg_match('/^claude mcp add .*Bearer (\d+\|\w+)"$/', $text, $m));
+        $this->assertStringNotContainsString('Bearer', $text);
         $this->app['auth']->forgetGuards();
-        $this->withToken($m[1])->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
+        $key = $this->post($text.'/key')->assertOk()->getContent();
+        $this->withToken($key)->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertOk();
     }
 
     public function test_people_are_managed_only_by_whoever_invited_them(): void
@@ -143,8 +144,9 @@ class PanelTest extends TestCase
         $this->delete("/people/{$this->zhenya->id}")->assertNotFound();
         $this->post('/people', ['handle' => 'олег', 'groups' => [$this->mobius->id]])->assertSessionHasErrors('groups.0');
 
-        // Getting one more command for oneself must not cut off the open chats
+        // Connecting one more computer of one's own must not cut off the open chats
         $this->signIn($this->zhenya)->post("/people/{$this->zhenya->id}/command");
+        $this->post($this->flashed()['text'].'/key')->assertOk();
         $this->assertSame(2, $this->zhenya->tokens()->count());
 
         $this->vlad->createToken('claude');

@@ -12,7 +12,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('add_person')]
-#[Description('Adds a new person to this server, if needed right into groups your user created, and returns a one-time link for them («пригласи Влада в mobius»). Call it only when your user asks. The link opens a page with the command for connecting.')]
+#[Description('Adds a new person to this server without a group, or into several groups your user created at once, and returns a one-time link for them. For one group use invite_to_group. Call it only when your user asks. The person gives the link to their own AI, which connects nomeat by itself.')]
 class AddPerson extends AdminTool
 {
     protected function manage(Request $request, User $user): array

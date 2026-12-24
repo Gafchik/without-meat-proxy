@@ -10,7 +10,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('connect_link')]
-#[Description('Makes a new one-time link with the connection command, when a person added by your user lost it or changes computers. For your own user it adds one more computer and cuts nothing off. Call it only when your user asks.')]
+#[Description('Makes a new one-time link that connects nomeat, when a person added by your user lost it or changes computers. For your own user it adds one more computer and cuts nothing off. Call it only when your user asks.')]
 class ConnectLink extends AdminTool
 {
     protected function manage(Request $request, User $user): array

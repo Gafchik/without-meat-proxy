@@ -65,7 +65,7 @@ class ManagementTest extends TestCase
             [CreateGroup::class, ['name' => 'x']], [UpdateGroup::class, ['group' => 'mobius', 'password' => '2222']],
             [DeleteGroup::class, ['group' => 'mobius', 'confirm' => true]],
             [ListPeople::class, []], [AddPerson::class, ['handle' => 'олег']], [ConnectLink::class, ['handle' => 'влад', 'confirm' => true]],
-            [PanelAccessTool::class, ['handle' => 'влад', 'allow' => true, 'confirm' => true]], [DisconnectPerson::class, ['handle' => 'женя', 'confirm' => true]],
+            [PanelAccessTool::class, ['handle' => 'женя', 'allow' => true, 'confirm' => true]], [DisconnectPerson::class, ['handle' => 'женя', 'confirm' => true]],
             [ConnectTelegram::class, []],
         ] as [$tool, $args]) {
             $this->tool($this->vlad, $tool, $args)->assertHasErrors()->assertSee('web panel');

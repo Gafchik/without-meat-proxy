@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Models\User;
+use App\Nomeat\NomeatException;
 use App\Nomeat\PanelAccess;
 use App\Nomeat\People;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -11,9 +12,23 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('panel_access')]
-#[Description('Gives a person added by your user access to the web panel and to the tools that manage groups and people, or takes it away. Giving it again makes a new link for a forgotten password. Call it only when your user asks.')]
+#[Description('For your own user, who has never had a password: call it without a handle and get a link to the web panel, where they manage their groups. For others: gives a person added by your user access to the web panel and to the tools that manage groups and people, or takes it away. Giving it again makes a new link for a forgotten password. Call it only when your user asks.')]
 class PanelAccessTool extends AdminTool
 {
+    protected function run(Request $request, User $user): array
+    {
+        if ($request->get('handle') !== null && mb_strtolower(trim((string) $request->get('handle'), " @\t\n")) !== $user->handle) {
+            return parent::run($request, $user);
+        }
+
+        // Only the first password: whoever got hold of a key must not be able to replace it
+        if ($user->password !== null) {
+            throw new NomeatException('Your user already had a password for the web panel. If it is forgotten or the access was taken away, only the person who added them or whoever runs the server can make a new link.');
+        }
+
+        return $this->given($user);
+    }
+
     protected function manage(Request $request, User $user): array
     {
         $allow = $request->validate(['allow' => ['required', 'boolean']])['allow'];
@@ -26,7 +41,7 @@ class PanelAccessTool extends AdminTool
         }
 
         if ($allow) {
-            return ['for' => $person->handle, ...$this->link(app(PanelAccess::class)->grant($person))];
+            return $this->given($person);
         }
 
         app(People::class)->revokePanel($person);
@@ -34,11 +49,17 @@ class PanelAccessTool extends AdminTool
         return ['taken_from' => $person->handle];
     }
 
+    /** @return array<string, string> */
+    private function given(User $user): array
+    {
+        return ['for' => $user->handle, 'link' => app(PanelAccess::class)->grant($user), 'next' => 'Give the link to your user: that person opens it in a browser and sets a password. If it is not for your user, they send it privately. It works once, within '.config('nomeat.setup_hours').' hours. Do not open it, do not send it through nomeat and do not save it anywhere.'];
+    }
+
     public function schema(JsonSchema $schema): array
     {
         return [
-            'handle' => $this->handleField($schema),
-            'allow' => $schema->boolean()->description('true gives access, false takes it away.')->required(),
+            'handle' => $schema->string()->description('Handle of the person, from list_people. Leave it out for your own user.'),
+            'allow' => $schema->boolean()->description('For others: true gives access, false takes it away.'),
             'confirm' => $this->confirmField($schema),
         ];
     }

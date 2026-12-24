@@ -42,7 +42,7 @@ class CreateGroup extends AdminTool
             'created' => $group->name,
             'has_password' => $group->password !== null,
             'hidden' => ! $group->listed,
-            'next' => 'This session is not in the group yet: offer join_group. New people are added with add_person; those already on this server join with the name and the password.',
+            'next' => 'This session is not in the group yet: offer join_group. People are invited with invite_to_group, or join with the name and the password.',
         ];
     }
 

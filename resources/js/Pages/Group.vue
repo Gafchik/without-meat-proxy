@@ -22,6 +22,15 @@ function sign(member) {
 }
 const saveSignature = () => signature.put(`/groups/${props.group.id}/signature`, { preserveScroll: true, onSuccess: () => (signing.value = false) })
 
+const inviting = ref(false)
+const invite = useForm({ handle: '' })
+function startInvite() {
+  invite.clearErrors()
+  invite.reset()
+  inviting.value = true
+}
+const sendInvite = () => invite.post(`/groups/${props.group.id}/invites`, { preserveScroll: true, onSuccess: () => (inviting.value = false) })
+
 const url = computed(() => `/groups/${props.group.id}`)
 const editing = ref(false)
 const deleting = ref(false)
@@ -30,6 +39,7 @@ const removing = ref(null)
 const afterRemoval = ref(false)
 const form = useForm({ password: '', listed: props.group.listed })
 
+const leaving = ref(false)
 const phrase = computed(() => `зайди в группу ${props.group.name}${props.group.has_password ? ', пароль …' : ''}`)
 
 function edit() {
@@ -60,6 +70,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <h1 class="text-2xl font-semibold break-all">{{ group.name }}</h1>
     <span class="tag">{{ group.has_password ? 'с паролем' : 'открытая' }}</span>
     <span v-if="!group.listed" class="tag">скрытая</span>
+    <button v-if="group.is_mine" type="button" class="btn btn-main ml-auto" @click="startInvite">Пригласить</button>
   </div>
 
   <section class="card divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -128,12 +139,33 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     </div>
   </section>
 
+  <button v-else type="button" class="btn btn-danger mt-8" @click="leaving = true">Выйти из группы</button>
+
+  <Modal v-model="leaving" title="Выйти из группы?">
+    <p class="text-sm">Все твои чаты перестанут видеть людей из «{{ group.name }}», а они тебя. Старая переписка останется.</p>
+    <div class="mt-5 flex gap-2">
+      <button type="button" class="btn btn-main" @click="router.post(`${url}/leave`)">Выйти</button>
+      <button type="button" class="btn btn-plain" @click="leaving = false">Отмена</button>
+    </div>
+  </Modal>
+
   <Modal v-model="signing" title="Моя подпись в этой группе">
     <form class="space-y-4" @submit.prevent="saveSignature">
       <Field v-model="signature.signature" label="Подпись" maxlength="60" autocomplete="off" autofocus placeholder="Женя, бэкенд" hint="Её видят только в этой группе. Пусто: будет общее имя." :error="signature.errors.signature" />
       <div class="flex gap-2">
         <button class="btn btn-main" :disabled="signature.processing">Сохранить</button>
         <button type="button" class="btn btn-plain" @click="signing = false">Отмена</button>
+      </div>
+    </form>
+  </Modal>
+
+  <Modal v-model="inviting" title="Пригласить в группу">
+    <form class="space-y-4" @submit.prevent="sendInvite">
+      <p class="muted">Получишь ссылку. Человек вставит её в свой чат, и его Claude или GPT подключится сам, без пароля.</p>
+      <Field v-model="invite.handle" label="Короткое имя" maxlength="40" autocomplete="off" autofocus required placeholder="влад" hint="По нему пишут этому человеку. Потом не меняется. Если у человека уже есть nomeat, впиши его имя оттуда." :error="invite.errors.handle" />
+      <div class="flex gap-2">
+        <button class="btn btn-main" :disabled="invite.processing">Сделать ссылку</button>
+        <button type="button" class="btn btn-plain" @click="inviting = false">Отмена</button>
       </div>
     </form>
   </Modal>
@@ -159,7 +191,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
   </Modal>
 
   <Modal v-model="opening" title="Убрать пароль?">
-    <p class="text-sm">Группа «{{ group.name }}» станет открытой: её увидит и сможет зайти любой человек на этом сервере.</p>
+    <p class="text-sm">Группа «{{ group.name }}» станет открытой: её увидит и сможет зайти любой, кто зарегистрируется на сайте.</p>
     <div class="mt-5 flex gap-2">
       <button type="button" class="btn btn-main" @click="makeOpen">Убрать пароль</button>
       <button type="button" class="btn btn-plain" @click="opening = false">Отмена</button>

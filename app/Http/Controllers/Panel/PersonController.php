@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel;
 use App\Http\Controllers\Controller;
 use App\Models\Group;
 use App\Models\User;
+use App\Nomeat\NomeatException;
 use App\Nomeat\PanelAccess;
 use App\Nomeat\People;
 use App\Nomeat\Signatures;
@@ -46,9 +47,13 @@ class PersonController extends Controller
             'handle.*' => 'Без пробелов: буквы, цифры, точка, дефис, подчёркивание.',
         ]);
 
-        $user = $this->people->add($request->user(), $data['handle'], $data['name'] ?? null, $data['groups'] ?? []);
+        try {
+            $user = $this->people->add($request->user(), $data['handle'], $data['name'] ?? null, $data['groups'] ?? []);
+        } catch (NomeatException) {
+            return back()->withErrors(['handle' => 'Ты уже добавил '.config('nomeat.max_invited').' человек, больше нельзя. Остальные могут зарегистрироваться сами.']);
+        }
 
-        return $this->showCommand($user);
+        return $this->showLink($user);
     }
 
     public function rename(Request $request, Signatures $signatures): RedirectResponse
@@ -71,7 +76,7 @@ class PersonController extends Controller
 
         $this->people->revokeKeys($me, $user);
 
-        return $this->showCommand($user);
+        return $this->showLink($user);
     }
 
     public function grantPanel(Request $request, int $id, PanelAccess $access): RedirectResponse
@@ -101,13 +106,13 @@ class PersonController extends Controller
         return User::where('invited_by', $request->user()->id)->findOrFail($id);
     }
 
-    private function showCommand(User $user): RedirectResponse
+    private function showLink(User $user): RedirectResponse
     {
         // Flash data is shown once and never gets into the browser history
         Inertia::flash('secret', [
-            'kind' => 'command',
+            'kind' => 'connect',
             'handle' => $user->handle,
-            'text' => $this->people->command($user),
+            'text' => $this->people->connectLink($user),
         ]);
 
         return back();

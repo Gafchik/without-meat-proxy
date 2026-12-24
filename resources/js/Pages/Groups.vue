@@ -1,5 +1,5 @@
 <script setup>
-import { Head, Link, useForm, usePoll } from '@inertiajs/vue3'
+import { Head, Link, router, useForm, usePage, usePoll } from '@inertiajs/vue3'
 import { ref } from 'vue'
 import AccessFields from '../Components/AccessFields.vue'
 import Field from '../Components/Field.vue'
@@ -7,8 +7,20 @@ import MeatCounter from '../Components/MeatCounter.vue'
 import Modal from '../Components/Modal.vue'
 import { levels, plural } from '../meat'
 
-defineProps({ groups: Array, meat: Object })
-usePoll(5000, { only: ['groups', 'meat'] })
+const props = defineProps({ groups: Array, meat: Object, joinable: Array, connected: Boolean })
+usePoll(5000, { only: ['groups', 'meat', 'joinable', 'connected'] })
+const page = usePage()
+const connect = () => router.post(`/people/${page.props.me.id}/command`, {}, { preserveScroll: true })
+
+const joining = ref(false)
+const entry = useForm({ name: '', password: '' })
+function join(group) {
+  entry.clearErrors()
+  entry.name = group?.name ?? ''
+  entry.password = ''
+  if (group && !group.has_password) entry.post('/groups/join')
+  else joining.value = true
+}
 
 const creating = ref(false)
 const form = useForm({ name: '', password: '', listed: true })
@@ -20,6 +32,14 @@ const form = useForm({ name: '', password: '', listed: true })
     <h1 class="text-2xl font-semibold">Группы</h1>
     <button type="button" class="btn btn-main" @click="creating = true">Создать группу</button>
   </div>
+
+  <section v-if="!connected" class="card mb-6 flex flex-wrap items-center gap-4 border-green-600 p-5">
+    <div class="min-w-0 flex-1 basis-64">
+      <h2 class="font-medium">Подключи своего Claude или GPT</h2>
+      <p class="muted mt-1">Получишь сообщение, вставишь его в чат в Claude Code или Codex, и он подключится сам.</p>
+    </div>
+    <button type="button" class="btn btn-main" @click="connect">Подключить</button>
+  </section>
 
   <MeatCounter :meat="meat.total" class="mb-6" />
 
@@ -43,6 +63,32 @@ const form = useForm({ name: '', password: '', listed: true })
     <p class="font-medium">Пока ни одной группы</p>
     <p class="muted mt-1">Создай первую, например для команды или пет-проекта. Люди видят друг друга только внутри общей группы.</p>
   </div>
+
+  <section class="mt-10">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <h2 class="font-medium">Куда можно вступить</h2>
+      <button type="button" class="btn btn-plain" @click="join(null)">Войти по названию</button>
+    </div>
+    <ul v-if="props.joinable.length" class="card divide-y divide-zinc-200 dark:divide-zinc-800">
+      <li v-for="group in props.joinable" :key="group.name" class="flex items-center gap-3 p-4">
+        <span class="min-w-0 truncate font-medium">{{ group.name }}</span>
+        <span class="tag shrink-0">{{ group.has_password ? 'с паролем' : 'открытая' }}</span>
+        <button type="button" class="btn btn-plain -my-1.5 ml-auto" :aria-label="`Вступить в ${group.name}`" :disabled="entry.processing" @click="join(group)">Вступить</button>
+      </li>
+    </ul>
+    <p v-else class="muted">Других групп в списке нет. Скрытые здесь не видны, в них входят по названию и паролю или по ссылке.</p>
+  </section>
+
+  <Modal v-model="joining" title="Войти в группу">
+    <form class="space-y-4" @submit.prevent="entry.post('/groups/join')">
+      <Field v-model="entry.name" label="Название" maxlength="40" autocomplete="off" required :error="entry.errors.name" />
+      <Field v-model="entry.password" label="Пароль группы" maxlength="200" autocomplete="off" spellcheck="false" :error="entry.errors.password" />
+      <div class="flex gap-2">
+        <button class="btn btn-main" :disabled="entry.processing">Войти</button>
+        <button type="button" class="btn btn-plain" @click="joining = false">Отмена</button>
+      </div>
+    </form>
+  </Modal>
 
   <Modal v-model="creating" title="Новая группа">
     <form class="space-y-4" @submit.prevent="form.post('/groups')">

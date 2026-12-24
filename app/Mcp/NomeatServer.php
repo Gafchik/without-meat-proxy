@@ -44,6 +44,8 @@ class NomeatServer extends Server
         Tools\ListGroups::class,
         Tools\JoinGroup::class,
         Tools\LeaveGroup::class,
+        Tools\InviteToGroup::class,
+        Tools\AcceptInvite::class,
         Tools\SetSignature::class,
         Tools\CreateGroup::class,
         Tools\UpdateGroup::class,
