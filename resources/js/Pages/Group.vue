@@ -21,15 +21,7 @@ function sign(member) {
 }
 const saveSignature = () => signature.put(`/groups/${props.group.id}/signature`, { preserveScroll: true, onSuccess: () => (signing.value = false) })
 
-const inviting = ref(false)
-const invite = useForm({ handle: '' })
-function startInvite() {
-  invite.clearErrors()
-  invite.reset()
-  inviting.value = true
-}
-const sendInvite = () => invite.post(`/groups/${props.group.id}/invites`, { preserveScroll: true, onSuccess: () => (inviting.value = false) })
-
+const invite = () => router.post(`/groups/${props.group.id}/invites`, {}, { preserveScroll: true })
 const connect = () => router.post(`/groups/${props.group.id}/connect`, {}, { preserveScroll: true })
 
 const url = computed(() => `/groups/${props.group.id}`)
@@ -72,7 +64,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <span v-if="!group.listed" class="tag">скрытая</span>
     <div class="ml-auto flex flex-wrap gap-2">
       <button type="button" class="btn btn-main" @click="connect">Подключить мой чат</button>
-      <button v-if="group.is_mine" type="button" class="btn btn-plain" @click="startInvite">Пригласить</button>
+      <button v-if="group.is_mine" type="button" class="btn btn-plain" @click="invite">Пригласить</button>
     </div>
   </div>
 
@@ -152,17 +144,6 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
       <div class="flex gap-2">
         <button class="btn btn-main" :disabled="signature.processing">Сохранить</button>
         <button type="button" class="btn btn-plain" @click="signing = false">Отмена</button>
-      </div>
-    </form>
-  </Modal>
-
-  <Modal v-model="inviting" title="Пригласить в группу">
-    <form class="space-y-4" @submit.prevent="sendInvite">
-      <p class="muted">Получишь ссылку. Человек вставит её в свой чат, и его Claude или GPT подключится сам, без пароля.</p>
-      <Field v-model="invite.handle" label="Короткое имя" maxlength="40" autocomplete="off" autofocus required placeholder="влад" hint="По нему пишут этому человеку. Потом не меняется. Если у человека уже есть nomeat, впиши его имя оттуда." :error="invite.errors.handle" />
-      <div class="flex gap-2">
-        <button class="btn btn-main" :disabled="invite.processing">Сделать ссылку</button>
-        <button type="button" class="btn btn-plain" @click="inviting = false">Отмена</button>
       </div>
     </form>
   </Modal>

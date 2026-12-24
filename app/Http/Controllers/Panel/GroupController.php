@@ -163,17 +163,7 @@ class GroupController extends Controller
     public function invite(Request $request, int $id, Invites $invites): RedirectResponse
     {
         $group = $this->managed($request, $id);
-        $request->merge(['handle' => mb_strtolower(trim((string) $request->input('handle')))]);
-        $handle = $request->validate(['handle' => ['required', 'string', 'regex:'.User::HANDLE]], [
-            'handle.required' => 'Нужно короткое имя.',
-            'handle.*' => 'Без пробелов: буквы, цифры, точка, дефис, подчёркивание.',
-        ])['handle'];
-
-        try {
-            Inertia::flash('secret', ['kind' => 'connect', 'handle' => $handle, 'group' => $group->name, 'text' => $invites->create($request->user(), $group, $handle)]);
-        } catch (NomeatException) {
-            return back()->withErrors(['handle' => 'Не вышло: этот человек уже в группе, или ты уже пригласил слишком много людей.']);
-        }
+        Inertia::flash('secret', ['kind' => 'connect', 'invite' => true, 'group' => $group->name, 'text' => $invites->create($request->user(), $group)]);
 
         return back();
     }

@@ -108,16 +108,24 @@ class RegistrationTest extends TestCase
         $this->assertStringContainsString('paused', $last);
     }
 
-    public function test_invited_person_with_an_account_enters_in_the_browser(): void
+    public function test_invited_person_signs_in_or_registers_and_enters_in_the_browser(): void
     {
-        $vlad = User::factory()->create(['handle' => 'влад', 'is_admin' => true]);
-        $link = app(Invites::class)->create($this->zhenya, $this->closed, 'влад');
+        $vlad = User::factory()->create(['handle' => 'влад', 'password' => 'длинный-пароль', 'is_admin' => true]);
+        $invite = fn () => app(Invites::class)->create($this->zhenya, $this->closed);
 
+        $link = $invite();
         $this->post($link)->assertRedirect();
-        $this->assertSame(0, $vlad->groups()->count());
-        $this->actingAs($vlad)->get($link)->assertInertia(fn ($page) => $page->where('can_enter', true)->where('connects', false));
+        $this->get($link)->assertInertia(fn ($page) => $page->where('me', null));
+        $this->post('/login', ['handle' => 'влад', 'password' => 'длинный-пароль'])->assertRedirect($link);
+        $this->get($link)->assertInertia(fn ($page) => $page->where('me', 'влад'));
         $this->post($link)->assertRedirect("/groups/{$this->closed->id}");
         $this->assertSame(1, $vlad->groups()->count());
+        $this->post('/logout');
+
+        $link = $invite();
+        $this->get($link);
+        $this->register('новый')->assertRedirect($link);
+        $this->post($link)->assertRedirect("/groups/{$this->closed->id}");
     }
 
     public function test_an_invited_person_gets_the_first_password_alone_but_never_a_second(): void

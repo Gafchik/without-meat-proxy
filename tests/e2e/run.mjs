@@ -205,13 +205,13 @@ try {
   // Management: nothing without panel access, then an invitation all the way to a working key
   assert.match((await a('create_group', { name: `${G}x` })).error, /web panel/)
   artisan('nomeat:admin', A)
-  const guest = await a('invite_to_group', { handle: C, group: G })
+  const guest = await a('invite_to_group', { group: G })
   assert.match(guest.link, /\/connect\/\w{48}$/)
   assert.ok((await a('send_message', { session: 'ревью', to: B, text: guest.link })).error)
   // The person's AI reads plain text and runs the command from it exactly as written, only with its own settings folder
   const guide = await (await fetch(guest.link)).text()
   const home = mkdtempSync(path(tmpdir(), 'nomeat-invite-'))
-  const command = guide.split('\n').find(line => line.startsWith('mkdir') && line.includes('/key'))
+  const command = guide.split('\n').find(line => line.startsWith('mkdir') && line.includes('/key')).replace('HANDLE', C)
   assert.equal(execFileSync('sh', ['-c', command], { encoding: 'utf8', env: { ...process.env, CODEX_HOME: home } }).trim(), 'nomeat added')
   const key = readFileSync(path(home, 'config.toml'), 'utf8').match(/Bearer (\d+\|\w+)" }/)[1]
   rmSync(home, { recursive: true })

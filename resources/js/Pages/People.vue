@@ -64,7 +64,7 @@ const disconnect = person => ask('Отключить?', `Ключ, доступ 
 
   <Modal v-model="adding" title="Новый человек">
     <form class="space-y-4" @submit.prevent="add">
-      <Field v-model="form.handle" label="Короткое имя" maxlength="40" autocomplete="off" autocapitalize="none" autofocus required placeholder="влад" hint="По нему пишут: «передай влад, что…». Поменять потом нельзя." :error="form.errors.handle" />
+      <Field v-model="form.handle" label="Короткое имя" maxlength="40" autocomplete="off" autocapitalize="none" autofocus required placeholder="влад" hint="По нему пишут: «передай влад, что…». Поменять потом нельзя. Если у человека уже есть аккаунт, пригласи его со страницы группы." :error="form.errors.handle" />
       <Field v-model="form.name" label="Как показывать" maxlength="100" autocomplete="off" placeholder="Влад" :error="form.errors.name" />
       <fieldset v-if="my_groups.length">
         <legend class="mb-1 text-sm font-medium">Сразу добавить в группы</legend>

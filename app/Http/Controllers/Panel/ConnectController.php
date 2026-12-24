@@ -26,26 +26,27 @@ class ConnectController extends Controller
     {
         $owner = $this->people->linkOwner($code);
         $invite = $owner ? null : $this->invites->find($code);
-        $group = $owner ? $this->people->linkGroup($code) : $invite['group'] ?? null;
+        $link = [
+            'link' => url("/connect/{$code}"),
+            'handle' => $owner?->handle,
+            'group' => ($owner ? $this->people->linkGroup($code) : $invite['group'] ?? null)?->name,
+            'invite' => $invite !== null,
+        ];
 
         if (! $request->header('X-Inertia') && $this->isAi($request)) {
-            return $this->text(view('connect', [
-                'link' => url("/connect/{$code}"),
-                'mcp' => $this->people->mcpUrl(),
-                'handle' => $owner->handle ?? $invite['user']->handle ?? null,
-                'group' => $group?->name,
-                'connects' => $owner !== null,
-            ])->render(), $owner || $invite ? 200 : 404);
+            return $this->text(view('connect', [...$link, 'mcp' => $this->people->mcpUrl()])->render(), $owner || $invite ? 200 : 404);
+        }
+
+        if ($invite && ! $request->user()) {
+            // After signing in or registering the person comes back here
+            redirect()->setIntendedUrl($link['link']);
         }
 
         return Inertia::render('Connect', [
+            ...$link,
             'code' => $code,
-            'link' => url("/connect/{$code}"),
-            'handle' => $owner->handle ?? $invite['user']->handle ?? null,
-            'group' => $group?->name,
-            'connects' => $owner !== null,
-            // Their nomeat may not be connected yet, but they can enter from the panel as well
-            'can_enter' => $invite !== null && $invite['user']->is($request->user()),
+            'me' => $invite ? $request->user()?->handle : null,
+            'registration' => config('nomeat.registration'),
         ]);
     }
 
@@ -68,8 +69,16 @@ class ConnectController extends Controller
     }
 
     /** For the command from the instructions: the key goes from here into the settings, past the chat. */
-    public function key(string $code): TextResponse
+    public function key(Request $request, string $code): TextResponse
     {
+        if ($this->invites->find($code)) {
+            try {
+                return $this->text($this->invites->register($code, (string) $request->string('handle')));
+            } catch (NomeatException $e) {
+                return $this->text($e->getMessage(), 422);
+            }
+        }
+
         $key = $this->people->useLink($code);
 
         return $key ? $this->text($key) : $this->text('This link was already used or is older than a day. Ask for a new one.', 404);
@@ -77,6 +86,11 @@ class ConnectController extends Controller
 
     private function isAi(Request $request): bool
     {
+        // Only browsers send this, including the one inside the Claude app, whose name would match below
+        if ($request->header('Sec-Fetch-Dest') === 'document') {
+            return false;
+        }
+
         return ! str_contains((string) $request->header('Accept'), 'text/html') || preg_match(self::AI, (string) $request->userAgent()) === 1;
     }
 

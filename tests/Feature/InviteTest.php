@@ -38,32 +38,44 @@ class InviteTest extends TestCase
         return NomeatServer::actingAs($user)->tool($tool, $args);
     }
 
-    private function invite(string $handle): string
+    private function invite(): string
     {
-        $this->tool($this->zhenya, InviteToGroup::class, ['group' => 'mobius', 'handle' => $handle])->assertOk()->assertSee('connect')->assertDontSee('Bearer');
+        $this->tool($this->zhenya, InviteToGroup::class, ['group' => 'mobius'])->assertOk()->assertSee('connect')->assertDontSee('Bearer');
 
-        return app(Invites::class)->create($this->zhenya, $this->mobius, $handle);
+        // The tool call above signed the creator in, and the link is opened by somebody else
+        auth()->forgetGuards();
+
+        return app(Invites::class)->create($this->zhenya, $this->mobius);
     }
 
-    public function test_new_person_is_connected_by_their_ai(): void
+    public function test_new_person_picks_a_handle_and_is_connected_by_their_ai(): void
     {
-        $link = $this->invite('Влад');
-        $vlad = User::firstWhere('handle', 'влад');
+        $link = $this->invite();
 
         $text = $this->get($link, ['Accept' => '*/*', 'User-Agent' => 'Claude-User'])->assertOk()
             ->assertHeader('Content-Type', 'text/plain; charset=utf-8')->getContent();
-        foreach (['"mobius"', 'claude mcp add', 'config.toml', "{$link}/key", '/mcp'] as $part) {
+        foreach (['"mobius"', 'claude mcp add', 'config.toml', "'handle=HANDLE' {$link}/key", 'accept_invite', '/mcp'] as $part) {
             $this->assertStringContainsString($part, $text);
         }
         $this->assertStringNotContainsString('&quot;', $text);
-        $this->get($link)->assertInertia(fn ($page) => $page->where('group', 'mobius')->where('connects', true));
-        $this->assertSame(0, $vlad->tokens()->count(), 'Reading the page uses nothing up');
+        $this->get($link)->assertInertia(fn ($page) => $page->where('group', 'mobius')->where('invite', true)->where('me', null));
 
-        $key = $this->post("{$link}/key")->assertOk()->getContent();
+        $this->get($link, ['Accept' => 'text/html', 'User-Agent' => 'Mozilla/5.0 Claude/1.0', 'Sec-Fetch-Dest' => 'document'])->assertInertia();
+
+        // Mistakes use nothing up and make no accounts
+        $this->post("{$link}/key")->assertStatus(422)->assertSee('still works');
+        $this->post("{$link}/key", ['handle' => 'два слова'])->assertStatus(422);
+        $this->post("{$link}/key", ['handle' => 'Женя'])->assertStatus(422)->assertSee('taken');
+        $this->assertSame([1, 0], [User::count(), $this->zhenya->tokens()->count()]);
+
+        $key = $this->post("{$link}/key", ['handle' => 'Влад'])->assertOk()->getContent();
         $this->assertMatchesRegularExpression('/^\d+\|\w+$/', $key);
-        $this->post("{$link}/key")->assertNotFound();
+        $vlad = User::firstWhere('handle', 'влад');
+        $this->assertSame([1, ['mobius'], $this->zhenya->id], [$vlad->tokens()->count(), $vlad->groups()->pluck('name')->all(), $vlad->invited_by]);
+
+        $this->post("{$link}/key", ['handle' => 'второй'])->assertNotFound();
         $this->get($link, ['Accept' => '*/*'])->assertNotFound()->assertSee('does not work');
-        $this->assertSame([1, ['mobius']], [$vlad->tokens()->count(), $vlad->groups()->pluck('name')->all()]);
+        $this->assertNull(User::firstWhere('handle', 'второй'));
     }
 
     public function test_own_chat_is_connected_from_the_page_of_a_group(): void
@@ -90,62 +102,46 @@ class InviteTest extends TestCase
         $this->actingAs(User::factory()->create(['is_admin' => true]))->post("/groups/{$this->mobius->id}/connect")->assertNotFound();
     }
 
-    public function test_person_with_nomeat_only_joins_and_no_key_leaves_the_server(): void
+    public function test_person_with_nomeat_enters_under_their_own_account(): void
     {
-        $oleg = User::factory()->create(['handle' => 'олег']);
-        $oleg->createToken('claude');
-        $stranger = User::factory()->create(['handle' => 'чужой']);
+        [$oleg, $late] = User::factory()->count(2)->create();
         $session = LinkSession::create(['user_id' => $oleg->id, 'name' => 'api', 'key_hash' => 'x']);
-        $link = $this->invite('олег');
+        $link = $this->invite();
+        $people = User::count();
 
-        $this->assertSame(0, $oleg->groups()->count());
-        $this->post("{$link}/key")->assertNotFound();
-        $this->post($link);
-        $this->get($link, ['Accept' => '*/*'])->assertOk()->assertSee('accept_invite')->assertDontSee('/key');
-        $this->tool($stranger, AcceptInvite::class, ['link' => $link])->assertHasErrors()->assertDontSee('mobius');
+        // Whoever is in already does not use the link up
+        $this->tool($this->zhenya, AcceptInvite::class, ['link' => $link])->assertOk();
         $this->tool($oleg, AcceptInvite::class, ['link' => $link, 'session' => 'api'])->assertOk()->assertSee('mobius');
 
-        $this->assertSame(1, $oleg->tokens()->count());
         $this->assertTrue($this->mobius->sessions()->whereKey($session->id)->exists());
-        $this->tool($oleg, AcceptInvite::class, ['link' => $link])->assertHasErrors();
-        $this->tool($this->zhenya, InviteToGroup::class, ['group' => 'mobius', 'handle' => 'олег'])->assertHasErrors()->assertSee('already in');
-    }
-
-    public function test_key_is_not_given_for_an_unconnected_person_somebody_else_added(): void
-    {
-        $admin = User::factory()->create(['handle' => 'админ']);
-        $guest = User::factory()->create(['handle' => 'гость', 'invited_by' => $admin->id]);
-
-        $this->post($this->invite('гость').'/key')->assertNotFound();
-        $this->assertSame([0, 0], [$guest->tokens()->count(), $guest->groups()->count()]);
+        $this->assertSame([$people, 0], [User::count(), $oleg->tokens()->count()]);
+        $this->tool($late, AcceptInvite::class, ['link' => $link])->assertHasErrors()->assertDontSee('mobius');
+        $this->assertSame(0, $late->groups()->count());
     }
 
     public function test_only_the_creator_invites_and_an_invitation_dies_with_the_group(): void
     {
         $oleg = User::factory()->create(['handle' => 'олег']);
         $this->mobius->members()->attach($oleg);
-        $this->tool($oleg, InviteToGroup::class, ['group' => 'mobius', 'handle' => 'новый'])->assertHasErrors();
-        $this->tool(User::factory()->create(), InviteToGroup::class, ['group' => 'mobius', 'handle' => 'новый'])->assertHasErrors()->assertDontSee('creator');
-        $this->assertNull(User::firstWhere('handle', 'новый'));
+        $this->tool($oleg, InviteToGroup::class, ['group' => 'mobius'])->assertHasErrors();
+        $this->tool(User::factory()->create(), InviteToGroup::class, ['group' => 'mobius'])->assertHasErrors()->assertDontSee('creator');
 
-        $guest = User::factory()->create(['handle' => 'гость']);
-        $link = $this->invite('гость');
+        $link = $this->invite();
         $this->mobius->delete();
-        $this->tool($guest, AcceptInvite::class, ['link' => $link])->assertHasErrors();
+        $this->tool(User::factory()->create(), AcceptInvite::class, ['link' => $link])->assertHasErrors();
+        $this->post("{$link}/key", ['handle' => 'гость'])->assertNotFound();
     }
 
     public function test_panel_makes_an_invitation_only_for_ones_own_group(): void
     {
         $this->zhenya->update(['is_admin' => true]);
-        $other = User::factory()->create(['is_admin' => true]);
         $url = "/groups/{$this->mobius->id}/invites";
 
-        $this->actingAs($this->zhenya)->post($url, ['handle' => 'с пробелом'])->assertSessionHasErrors('handle');
-        $this->post($url, ['handle' => 'женя'])->assertSessionHasErrors('handle');
-        $this->post($url, ['handle' => 'влад'])->assertSessionHasNoErrors();
-        $this->assertStringContainsString('/connect/', session('inertia.flash_data')['secret']['text']);
+        $this->actingAs($this->zhenya)->post($url)->assertRedirect();
+        $secret = session('inertia.flash_data')['secret'];
+        $this->assertSame([true, 'mobius'], [$secret['invite'], $secret['group']]);
 
         session()->flush();
-        $this->actingAs($other)->post($url, ['handle' => 'кто-то'])->assertNotFound();
+        $this->actingAs(User::factory()->create(['is_admin' => true]))->post($url)->assertNotFound();
     }
 }
