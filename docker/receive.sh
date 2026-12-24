@@ -45,7 +45,8 @@ for entry in found.get('index.json', {}).get('manifests', []):
 PY
 
 docker load -q -i "$tmp/image.tar.gz" >/dev/null
-start() { docker compose -f compose.yaml -f compose.server.yaml up -d --no-build --wait </dev/null; }
+# The others start only after app is healthy, so this fails when the new version does not work
+start() { docker compose -f compose.yaml -f compose.server.yaml up -d --no-build </dev/null; }
 
 # The previous image stays for a way back, the one before it is not needed any more
 docker image rm nomeat-app:previous >/dev/null 2>&1 || true

@@ -40,7 +40,9 @@ jobs:
         run: docker run --rm -v "$PWD:/app" nomeat-app php artisan test
       - name: End-to-end check
         run: |
-          docker compose up -d --no-build --wait
+          # The others start only after app is healthy. --wait would fail on containers without a healthcheck
+          docker compose up -d --no-build
+          timeout 30 sh -c 'until nc -z 127.0.0.1 8091; do sleep 1; done'
           node tests/e2e/run.mjs
       - name: Logs of the containers
         if: failure()
