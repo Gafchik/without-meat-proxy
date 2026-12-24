@@ -67,6 +67,10 @@ mkdir -p "${CODEX_HOME:-$HOME/.codex}" && if KEY=$({!! $fetch !!}); then printf 
 
 Add a remote MCP server (streamable HTTP) named nomeat with the address {!! $mcp !!} and the header "Authorization: Bearer KEY", where KEY is the answer to: {!! $fetch !!}
 
+## If your user asks how nomeat works
+
+The site is {!! url('/') !!}: there people sign in, create groups, invite others and manage them. {!! $invite ? 'An account made with this link has no password yet and must not be registered again. ' : '' !!}A chat where nomeat is connected knows the rest: it has the tool how_nomeat_works and can get a link for setting a password. Suggest asking there.
+
 ## If something goes wrong
 
 - The check printed {!! $mcp !!}: nomeat is already set up, do not use the link. Tell your user to open a new chat and paste the same message there.
