@@ -117,7 +117,7 @@ try {
     const big = await up('big.bin')
     assert.match(big.out, /Uploaded/)
     const seen = api.frames.length
-    assert.ok(!(await a('reply', { session: 'ревью', thread_id: sent.thread_id, text: 'лови', files: [big.id] })).error)
+    assert.ok(!(await a('reply', { session: 'ревью', thread_id: sent.thread_id, text: 'лови', files: [big.id], files_approved: true })).error)
     await until(() => api.frames.length === seen + 1, 'сообщение с файлом')
     const link = api.frames.at(-1).match(/^📎 скрин big\.bin, 60 MB: (\S+)$/m)[1]
     execFileSync('curl', ['-fsS', '-o', path(dir, 'got.bin'), link])

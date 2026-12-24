@@ -37,13 +37,14 @@ class HandOffTask extends NomeatTool
             'how_to_check' => ['nullable', 'string'],
             'files' => ['nullable', 'array', 'max:'.config('nomeat.max_files')],
             'files.*' => ['string', 'max:26'],
+            'files_approved' => ['nullable', 'boolean'],
             'from_human' => ['nullable', 'boolean'],
         ]);
 
         $sections = array_filter(array_intersect_key($data, self::SECTIONS), fn ($text) => $text !== null && trim($text) !== '');
         $body = implode("\n\n", array_map(fn ($key, $text) => self::SECTIONS[$key].":\n".trim($text), array_keys($sections), $sections));
 
-        $message = $this->mailbox->send($this->session($request), $data['to'], $body, $data['title'], $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], 'task', $data['group'] ?? null);
+        $message = $this->mailbox->send($this->session($request), $data['to'], $body, $data['title'], $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], 'task', $data['group'] ?? null, $data['files_approved'] ?? false);
 
         return [
             'thread_id' => $message->thread_id,
@@ -68,6 +69,7 @@ class HandOffTask extends NomeatTool
             'group' => $this->groupField($schema),
             ...$this->metaFields($schema),
             'files' => $schema->array()->items($schema->string())->description('file_id of files uploaded with attach_file, e.g. a patch with uncommitted work.'),
+            'files_approved' => $this->filesApprovedField($schema),
             'from_human' => $this->humanField($schema),
         ];
     }

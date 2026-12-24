@@ -367,7 +367,7 @@ class NomeatTest extends TestCase
         $this->connect($this->zhenya, 'дежурный');
         $id = $this->upload($this->vlad, 'ревью', 'скрин 1.png', "\x89PNG\0binary");
 
-        $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'смотри', 'files' => [$id]])->assertOk();
+        $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'смотри', 'files' => [$id], 'files_approved' => true])->assertOk();
 
         $this->assertSame(1, preg_match('/^📎 скрин 1\.png, 11 B: (\S+)$/mu', Frame::message(Message::sole()), $m));
         $response = $this->get($m[1])->assertOk()->assertHeader('Content-Type', 'application/octet-stream');
@@ -394,6 +394,30 @@ class NomeatTest extends TestCase
         $this->assertSame('первый', Storage::disk('local')->get($file->path()));
     }
 
+    public function test_file_for_another_person_needs_the_consent_of_ones_own_user(): void
+    {
+        Storage::fake('local');
+        $this->connect($this->vlad, 'ревью');
+        $this->connect($this->vlad, 'api');
+        $this->connect($this->zhenya, 'дежурный');
+        $this->send($this->vlad, 'ревью', 'женя', 'начало')->assertOk();
+        $id = $this->upload($this->vlad, 'ревью', 'screen.png', 'x');
+        $reply = fn (array $extra = []) => $this->tool($this->vlad, Reply::class, ['session' => 'ревью', 'thread_id' => 1, 'text' => 'вот', 'files' => [$id], ...$extra]);
+
+        // from_human alone does not say that the file was seen
+        $reply()->assertHasErrors()->assertSee('files_approved=true');
+        $reply(['from_human' => true])->assertHasErrors();
+        $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'вот', 'files' => [$id]])->assertHasErrors();
+        $this->tool($this->vlad, HandOffTask::class, ['session' => 'ревью', 'to' => 'женя', 'title' => 'x', 'goal' => 'x', 'done' => 'x', 'remaining' => 'x', 'files' => [$id]])->assertHasErrors();
+        $this->assertSame(1, Message::count());
+
+        $reply(['files_approved' => true])->assertOk()->assertDontSee('already_sent');
+
+        // Between one's own chats nothing leaves the person
+        $own = $this->upload($this->vlad, 'ревью', 'log.txt', 'x');
+        $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'api', 'text' => 'лог', 'files' => [$own]])->assertOk();
+    }
+
     public function test_only_own_uploaded_files_can_be_attached_once(): void
     {
         Storage::fake('local');
@@ -401,7 +425,7 @@ class NomeatTest extends TestCase
         $this->connect($this->zhenya, 'дежурный');
         $id = $this->upload($this->vlad, 'ревью', 'a.txt', 'x');
         [$empty] = $this->reserve($this->vlad, 'ревью', 'b.txt');
-        $send = fn (User $u, string $s, string $to, string $file) => $this->tool($u, SendMessage::class, ['session' => $s, 'to' => $to, 'text' => uniqid(), 'files' => [$file]]);
+        $send = fn (User $u, string $s, string $to, string $file) => $this->tool($u, SendMessage::class, ['session' => $s, 'to' => $to, 'text' => uniqid(), 'files' => [$file], 'files_approved' => true]);
 
         $send($this->zhenya, 'дежурный', 'влад', $id)->assertHasErrors();
         $send($this->vlad, 'ревью', 'женя', $empty->id)->assertHasErrors();
@@ -441,7 +465,7 @@ class NomeatTest extends TestCase
         $this->connect($this->zhenya, 'дежурный');
         $sent = $this->upload($this->vlad, 'ревью', 'a.txt', 'x');
         $lost = $this->upload($this->vlad, 'ревью', 'b.txt', 'x');
-        $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'x', 'files' => [$sent]]);
+        $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'x', 'files' => [$sent], 'files_approved' => true]);
 
         $this->travel(2)->days();
         $this->assertSame(1, app(Files::class)->purge());

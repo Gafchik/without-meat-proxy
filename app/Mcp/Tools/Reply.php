@@ -24,10 +24,11 @@ class Reply extends NomeatTool
             'status' => ['nullable', Rule::in(Thread::STATUSES)],
             'files' => ['nullable', 'array', 'max:'.config('nomeat.max_files')],
             'files.*' => ['string', 'max:26'],
+            'files_approved' => ['nullable', 'boolean'],
             'from_human' => ['nullable', 'boolean'],
         ]);
 
-        $message = $this->mailbox->reply($this->session($request), $data['thread_id'], $data['text'], $this->codeRefs($request), $data['status'] ?? null, $data['from_human'] ?? false, $data['files'] ?? []);
+        $message = $this->mailbox->reply($this->session($request), $data['thread_id'], $data['text'], $this->codeRefs($request), $data['status'] ?? null, $data['from_human'] ?? false, $data['files'] ?? [], $data['files_approved'] ?? false);
 
         return ['thread_id' => $message->thread_id, 'message_id' => $message->id, 'status' => $this->delivery($message)];
     }
@@ -41,6 +42,7 @@ class Reply extends NomeatTool
             'status' => $schema->string()->enum(Thread::STATUSES)->description('New thread status, if it changed.'),
             ...$this->metaFields($schema),
             'files' => $schema->array()->items($schema->string())->description('file_id of files uploaded with attach_file.'),
+            'files_approved' => $this->filesApprovedField($schema),
             'from_human' => $this->humanField($schema),
         ];
     }
