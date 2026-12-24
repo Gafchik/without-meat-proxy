@@ -1,5 +1,5 @@
 <script setup>
-import { Head, Link, router, useForm, usePage, usePoll } from '@inertiajs/vue3'
+import { Head, Link, useForm, usePoll } from '@inertiajs/vue3'
 import { ref } from 'vue'
 import AccessFields from '../Components/AccessFields.vue'
 import Field from '../Components/Field.vue'
@@ -9,8 +9,6 @@ import { levels, plural } from '../meat'
 
 const props = defineProps({ groups: Array, meat: Object, joinable: Array, connected: Boolean })
 usePoll(5000, { only: ['groups', 'meat', 'joinable', 'connected'] })
-const page = usePage()
-const connect = () => router.post(`/people/${page.props.me.id}/command`, {}, { preserveScroll: true })
 
 const joining = ref(false)
 const entry = useForm({ name: '', password: '' })
@@ -36,9 +34,8 @@ const form = useForm({ name: '', password: '', listed: true })
   <section v-if="!connected" class="card mb-6 flex flex-wrap items-center gap-4 border-green-600 p-5">
     <div class="min-w-0 flex-1 basis-64">
       <h2 class="font-medium">Подключи своего Claude или GPT</h2>
-      <p class="muted mt-1">Получишь сообщение, вставишь его в чат в Claude Code или Codex, и он подключится сам.</p>
+      <p class="muted mt-1">{{ groups.length ? 'Открой группу и нажми «Подключить мой чат». Чат сразу попадёт в неё.' : 'Вступи в группу или создай свою, а на её странице нажми «Подключить мой чат».' }}</p>
     </div>
-    <button type="button" class="btn btn-main" @click="connect">Подключить</button>
   </section>
 
   <MeatCounter :meat="meat.total" class="mb-6" />

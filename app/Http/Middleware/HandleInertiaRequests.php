@@ -14,7 +14,7 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
-            'me' => fn () => $request->user()?->only('id', 'handle', 'name'),
+            'me' => fn () => $request->user()?->only('handle', 'name'),
             'waiting' => fn () => $request->user() ? app(Questions::class)->open($request->user())->count() : 0,
         ];
     }

@@ -22,7 +22,7 @@ class InviteToGroup extends NomeatTool
         return [
             'group' => $group->name,
             'for' => mb_strtolower(trim($data['handle'], " @\t\n")),
-            ...$this->link(app(Invites::class)->create($user, $group, $data['handle'])),
+            ...$this->link(app(Invites::class)->create($user, $group, $data['handle']), $group->name),
         ];
     }
 

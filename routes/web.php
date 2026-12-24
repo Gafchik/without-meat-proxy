@@ -33,6 +33,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/groups', [GroupController::class, 'index']);
     Route::post('/groups', [GroupController::class, 'store']);
     Route::post('/groups/join', [GroupController::class, 'join']);
+    Route::post('/groups/{id}/connect', [GroupController::class, 'connect']);
     Route::post('/groups/{id}/leave', [GroupController::class, 'leave']);
     Route::get('/groups/{id}', [GroupController::class, 'show']);
     Route::put('/groups/{id}', [GroupController::class, 'update']);

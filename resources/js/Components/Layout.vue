@@ -46,12 +46,13 @@ onUnmounted(router.on('flash', ({ detail }) => {
     <slot />
   </main>
 
-  <Modal v-model="showSecret" :title="secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : `Ссылка для подключения: ${secret?.handle}`">
+  <Modal v-model="showSecret" :title="secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : secret?.own ? `Подключить чат к «${secret.group}»` : `Ссылка для подключения: ${secret?.handle}`">
     <div class="space-y-4">
       <p v-if="secret.kind === 'panel'" class="text-sm">Отправь ссылку этому человеку. По ней он сам задаст пароль. Ссылка сработает один раз и живёт сутки.</p>
+      <p v-else-if="secret.own" class="text-sm">Вставь это сообщение в любой чат Claude Code или Codex на своём компьютере. Он подключится и зайдёт в «{{ secret.group }}». Если nomeat там ещё не было, он добавит его и попросит вставить то же сообщение в новый чат.</p>
       <p v-else class="text-sm">Отправь это сообщение человеку, а он вставит его в свой чат. Его Claude или GPT прочитает инструкцию и подключится сам.</p>
-      <CopyBox :text="secret.kind === 'panel' ? secret.text : `Подключись к nomeat. Инструкция: curl -s ${secret.text}`" />
-      <p class="muted">Показываю один раз. Ссылка личная, работает один раз и живёт сутки, поэтому отправляй только лично.</p>
+      <CopyBox :text="secret.kind === 'panel' ? secret.text : `Подключись к nomeat${secret.group ? ` и зайди в группу ${secret.group}` : ''}. Инструкция: curl -s ${secret.text}`" />
+      <p class="muted">Показываю один раз. Ссылка личная, работает один раз и живёт сутки, {{ secret.own ? 'никому её не отправляй' : 'поэтому отправляй только лично' }}.</p>
       <button type="button" class="btn btn-main" @click="showSecret = false">Готово</button>
     </div>
   </Modal>

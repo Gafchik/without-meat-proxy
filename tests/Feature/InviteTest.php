@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Mcp\NomeatServer;
 use App\Mcp\Tools\AcceptInvite;
+use App\Mcp\Tools\ConnectLink;
 use App\Mcp\Tools\InviteToGroup;
 use App\Models\Group;
 use App\Models\LinkSession;
@@ -63,6 +64,30 @@ class InviteTest extends TestCase
         $this->post("{$link}/key")->assertNotFound();
         $this->get($link, ['Accept' => '*/*'])->assertNotFound()->assertSee('does not work');
         $this->assertSame([1, ['mobius']], [$vlad->tokens()->count(), $vlad->groups()->pluck('name')->all()]);
+    }
+
+    public function test_own_chat_is_connected_from_the_page_of_a_group(): void
+    {
+        $this->zhenya->update(['is_admin' => true]);
+        $this->actingAs($this->zhenya)->post("/groups/{$this->mobius->id}/connect")->assertRedirect();
+        $secret = session('inertia.flash_data')['secret'];
+        $this->assertSame([true, 'mobius'], [$secret['own'], $secret['group']]);
+
+        $text = $this->get($secret['text'], ['Accept' => '*/*'])->assertOk()->getContent();
+        foreach (['join_group with group="mobius"', 'paste the same message', 'open a new chat'] as $part) {
+            $this->assertStringContainsString($part, $text);
+        }
+        $this->post($secret['text'].'/key')->assertOk();
+        $this->get($secret['text'], ['Accept' => '*/*'])->assertNotFound()->assertSee('join_group');
+
+        // Another key does not cut the first one off
+        $this->post("/groups/{$this->mobius->id}/connect");
+        $this->assertSame(1, $this->zhenya->tokens()->count());
+
+        $this->tool($this->zhenya, ConnectLink::class, ['handle' => 'женя', 'group' => 'mobius', 'confirm' => true])->assertOk()->assertSee('зайди в группу mobius');
+        $this->tool($this->zhenya, ConnectLink::class, ['handle' => 'женя', 'group' => 'чужая', 'confirm' => true])->assertHasErrors();
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]))->post("/groups/{$this->mobius->id}/connect")->assertNotFound();
     }
 
     public function test_person_with_nomeat_only_joins_and_no_key_leaves_the_server(): void

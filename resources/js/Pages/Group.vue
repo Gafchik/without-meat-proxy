@@ -2,7 +2,6 @@
 import { Head, Link, router, useForm, usePoll } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
 import AccessFields from '../Components/AccessFields.vue'
-import CopyBox from '../Components/CopyBox.vue'
 import Field from '../Components/Field.vue'
 import MeatCounter from '../Components/MeatCounter.vue'
 import Modal from '../Components/Modal.vue'
@@ -31,6 +30,8 @@ function startInvite() {
 }
 const sendInvite = () => invite.post(`/groups/${props.group.id}/invites`, { preserveScroll: true, onSuccess: () => (inviting.value = false) })
 
+const connect = () => router.post(`/groups/${props.group.id}/connect`, {}, { preserveScroll: true })
+
 const url = computed(() => `/groups/${props.group.id}`)
 const editing = ref(false)
 const deleting = ref(false)
@@ -40,7 +41,6 @@ const afterRemoval = ref(false)
 const form = useForm({ password: '', listed: props.group.listed })
 
 const leaving = ref(false)
-const phrase = computed(() => `зайди в группу ${props.group.name}${props.group.has_password ? ', пароль …' : ''}`)
 
 function edit() {
   afterRemoval.value = false
@@ -70,7 +70,10 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <h1 class="text-2xl font-semibold break-all">{{ group.name }}</h1>
     <span class="tag">{{ group.has_password ? 'с паролем' : 'открытая' }}</span>
     <span v-if="!group.listed" class="tag">скрытая</span>
-    <button v-if="group.is_mine" type="button" class="btn btn-main ml-auto" @click="startInvite">Пригласить</button>
+    <div class="ml-auto flex flex-wrap gap-2">
+      <button type="button" class="btn btn-main" @click="connect">Подключить мой чат</button>
+      <button v-if="group.is_mine" type="button" class="btn btn-plain" @click="startInvite">Пригласить</button>
+    </div>
   </div>
 
   <section class="card divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -121,12 +124,6 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
       <Field v-model="note.text" label="Новая заметка" maxlength="300" autocomplete="off" required placeholder="Деньги храним в копейках" :error="note.errors.text" />
       <button class="btn btn-plain" :disabled="note.processing">Запомнить</button>
     </form>
-  </section>
-
-  <section class="mt-8">
-    <h2 class="mb-2 font-medium">Как зайти</h2>
-    <p class="muted mb-3">Скажи это Клоду в чате, подключённом к nomeat. Пароль нужен один раз, дальше любая твоя сессия заходит без него.</p>
-    <CopyBox :text="phrase" />
   </section>
 
   <section v-if="group.is_mine" class="mt-8">

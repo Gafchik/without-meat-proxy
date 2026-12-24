@@ -3,6 +3,7 @@
 namespace App\Mcp\Tools;
 
 use App\Models\User;
+use App\Nomeat\NomeatException;
 use App\Nomeat\People;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -15,7 +16,8 @@ class ConnectLink extends AdminTool
 {
     protected function manage(Request $request, User $user): array
     {
-        $handle = $request->validate(['handle' => ['required', 'string', 'max:40']])['handle'];
+        $data = $request->validate(['handle' => ['required', 'string', 'max:40'], 'group' => ['nullable', 'string', 'max:40']]);
+        $handle = $data['handle'];
         $own = mb_strtolower(trim($handle, " @\t\n")) === $user->handle;
         $person = $own ? $user : $this->invited($request, $user);
 
@@ -27,14 +29,21 @@ class ConnectLink extends AdminTool
             return $stop;
         }
 
+        // Only groups they share: nothing may be told about the others
+        $group = isset($data['group']) ? $user->groups()->where('name', mb_strtolower(trim($data['group'])))->first() : null;
+
+        if (isset($data['group']) && ! $group?->members()->whereKey($person->id)->exists()) {
+            throw new NomeatException('Your user and this person are not together in such a group. Check list_groups, or use invite_to_group.');
+        }
+
         $people = app(People::class);
         $people->revokeKeys($user, $person);
 
-        return ['for' => $person->handle, ...$this->link($people->connectLink($person))];
+        return ['for' => $person->handle, ...$this->link($people->connectLink($person, $group), $group?->name)];
     }
 
     public function schema(JsonSchema $schema): array
     {
-        return ['handle' => $this->handleField($schema), 'confirm' => $this->confirmField($schema)];
+        return ['handle' => $this->handleField($schema), 'group' => $schema->string()->description('Group the chat should enter right after connecting. The person must already be in it.'), 'confirm' => $this->confirmField($schema)];
     }
 }

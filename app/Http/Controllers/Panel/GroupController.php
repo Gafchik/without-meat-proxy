@@ -13,6 +13,7 @@ use App\Nomeat\Invites;
 use App\Nomeat\MeatCounter;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Notes;
+use App\Nomeat\People;
 use App\Nomeat\Presence;
 use App\Nomeat\Signatures;
 use App\Nomeat\Work;
@@ -169,7 +170,7 @@ class GroupController extends Controller
         ])['handle'];
 
         try {
-            Inertia::flash('secret', ['kind' => 'connect', 'handle' => $handle, 'text' => $invites->create($request->user(), $group, $handle)]);
+            Inertia::flash('secret', ['kind' => 'connect', 'handle' => $handle, 'group' => $group->name, 'text' => $invites->create($request->user(), $group, $handle)]);
         } catch (NomeatException) {
             return back()->withErrors(['handle' => 'Не вышло: этот человек уже в группе, или ты уже пригласил слишком много людей.']);
         }
@@ -245,6 +246,21 @@ class GroupController extends Controller
     }
 
     // 404 rather than 403: outsiders should not learn that a group exists
+    /** The way for one's own chats: connects nomeat if needed and leads straight into this group. */
+    public function connect(Request $request, int $id, People $people): RedirectResponse
+    {
+        $group = $this->visible($request, $id);
+        Inertia::flash('secret', [
+            'kind' => 'connect',
+            'own' => true,
+            'handle' => $request->user()->handle,
+            'group' => $group->name,
+            'text' => $people->connectLink($request->user(), $group),
+        ]);
+
+        return back();
+    }
+
     private function visible(Request $request, int $id): Group
     {
         return $request->user()->groups()->findOrFail($id);
