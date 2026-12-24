@@ -1,7 +1,7 @@
 # Images are named by their content, so nobody can swap them. Dependabot brings the updates
 
 # The panel is the same for every processor, so it is built natively even when the image is for another one
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS panel
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS panel
 WORKDIR /app
 COPY package.json package-lock.json vite.config.js ./
 RUN npm ci --no-audit --no-fund --ignore-scripts
