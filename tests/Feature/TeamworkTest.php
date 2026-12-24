@@ -123,9 +123,9 @@ class TeamworkTest extends TestCase
         $this->claim($this->vlad, 'ревью', ['app'])->assertSee('"conflicts":[]');
         $this->claim($olesya, 'дизайн', ['app'])->assertSee('женя/api');
 
-        // One's own sessions see each other without any group
+        // One's own sessions warn each other, but do not tell what the work for another group is
         $this->connect($this->zhenya, 'второй');
-        $this->claim($this->zhenya, 'второй', ['app'])->assertSee('женя/api');
+        $this->claim($this->zhenya, 'второй', ['app'])->assertSee('женя/api')->assertDontSee(['fix/pay', 'orbita']);
 
         $this->travel(9)->hours();
         $this->claim($olesya, 'дизайн', ['app'])->assertSee('"conflicts":[]');
@@ -233,7 +233,7 @@ class TeamworkTest extends TestCase
 
     public function test_group_memory_reaches_everyone_once(): void
     {
-        $this->tool($this->zhenya, Remember::class, ['group' => 'mobius', 'text' => 'деньги в копейках'])->assertOk();
+        $this->tool($this->zhenya, Remember::class, ['session' => 'api', 'group' => 'mobius', 'text' => 'деньги в копейках'])->assertOk();
 
         $first = app(Mailbox::class)->connect($this->vlad, 'ревью', null, null, false);
         $this->tool($this->vlad, Connect::class, ['name' => 'ревью', 'session_key' => $first['key']])->assertSee(['new_group_notes', 'деньги в копейках']);
@@ -245,23 +245,25 @@ class TeamworkTest extends TestCase
     public function test_group_memory_is_closed_to_outsiders_and_guarded(): void
     {
         $eve = User::factory()->create(['handle' => 'ева']);
-        $this->tool($this->zhenya, Remember::class, ['group' => 'mobius', 'text' => 'первая']);
-        $this->tool($this->vlad, Remember::class, ['group' => 'mobius', 'text' => 'вторая']);
+        $this->tool($this->zhenya, Remember::class, ['session' => 'api', 'group' => 'mobius', 'text' => 'первая']);
+        $this->tool($this->vlad, Remember::class, ['session' => 'ревью', 'group' => 'mobius', 'text' => 'вторая']);
 
-        $this->tool($eve, ListNotes::class, ['group' => 'mobius'])->assertHasErrors()->assertDontSee('первая');
+        $this->connect($eve, 'чат');
+        $this->tool($eve, ListNotes::class, ['session' => 'чат', 'group' => 'mobius'])->assertHasErrors()->assertDontSee('первая');
         $this->tool($eve, Forget::class, ['note_id' => 1])->assertHasErrors();
         $this->tool($this->vlad, Forget::class, ['note_id' => 1])->assertHasErrors();
         $this->tool($this->zhenya, Forget::class, ['note_id' => 2])->assertOk();
-        $this->tool($this->vlad, Remember::class, ['group' => 'mobius', 'text' => 'ghp_'.str_repeat('a1', 18)])->assertHasErrors();
+        $this->tool($this->vlad, Remember::class, ['session' => 'ревью', 'group' => 'mobius', 'text' => 'ghp_'.str_repeat('a1', 18)])->assertHasErrors();
 
         config(['nomeat.max_notes' => 1]);
-        $this->tool($this->vlad, Remember::class, ['group' => 'mobius', 'text' => 'ещё'])->assertHasErrors();
+        $this->tool($this->vlad, Remember::class, ['session' => 'ревью', 'group' => 'mobius', 'text' => 'ещё'])->assertHasErrors();
         $this->actingAs($this->zhenya)->post("/groups/{$this->mobius->id}/notes", ['text' => 'ещё'])->assertSessionHasErrors('text');
         $this->get("/groups/{$this->mobius->id}")->assertInertia(fn ($page) => $page->has('notes', 1)->where('notes.0.can_remove', true));
     }
 
     public function test_meat_is_counted_per_group_and_only_for_the_last_week(): void
     {
+        config(['nomeat.before_answer' => 100]);
         $mailbox = app(Mailbox::class);
         $counter = app(MeatCounter::class);
         $level = fn () => $counter->week($this->zhenya)['groups'][$this->mobius->id]['level'];
@@ -295,8 +297,9 @@ class TeamworkTest extends TestCase
         $this->assertSame(4, $counter->week($this->vlad)['total']['alone']);
 
         $eve = User::factory()->create(['handle' => 'ева']);
-        $this->tool($eve, MeatCounterTool::class)->assertOk()->assertDontSee('mobius')->assertSee('"alone":0');
-        $this->tool($this->zhenya, MeatCounterTool::class)->assertSee(['mobius', 'steak']);
+        $this->connect($eve, 'чат');
+        $this->tool($eve, MeatCounterTool::class, ['session' => 'чат'])->assertOk()->assertDontSee('mobius')->assertSee('"alone":0');
+        $this->tool($this->zhenya, MeatCounterTool::class, ['session' => 'api'])->assertSee(['mobius', 'steak']);
         $this->actingAs($this->zhenya)->get('/groups')->assertInertia(fn ($page) => $page->where('meat.total.alone', 5)->where("meat.levels.{$this->mobius->id}", 'steak'));
         $this->get("/groups/{$this->mobius->id}")->assertInertia(fn ($page) => $page->where('meat.level', 'steak'));
     }
@@ -398,8 +401,9 @@ class TeamworkTest extends TestCase
     public function test_older_notes_of_a_group_entered_later_still_arrive(): void
     {
         $orbita = app(Groups::class)->create($this->vlad, 'orbita', '2222', false);
-        $this->tool($this->vlad, Remember::class, ['group' => 'orbita', 'text' => 'старая заметка']);
-        $this->tool($this->zhenya, Remember::class, ['group' => 'mobius', 'text' => 'новая заметка']);
+        $orbita->sessions()->attach($this->review);
+        $this->tool($this->vlad, Remember::class, ['session' => 'ревью', 'group' => 'orbita', 'text' => 'старая заметка']);
+        $this->tool($this->zhenya, Remember::class, ['session' => 'api', 'group' => 'mobius', 'text' => 'новая заметка']);
         $duty = app(Mailbox::class)->connect($this->zhenya, 'дежурный', null, null, false);
         $again = fn () => $this->tool($this->zhenya, Connect::class, ['name' => 'дежурный', 'session_key' => $duty['key']]);
 
@@ -410,6 +414,7 @@ class TeamworkTest extends TestCase
 
         // Notes received on joining are not repeated either
         $api = app(Mailbox::class)->connect($this->zhenya, 'api', null, null, true);
+        $api['session']->groups()->detach();
         $this->tool($this->zhenya, JoinGroup::class, ['session' => 'api', 'group' => 'orbita'])->assertSee('старая заметка');
         $this->tool($this->zhenya, Connect::class, ['name' => 'api', 'session_key' => $api['key']])->assertDontSee('старая заметка');
     }
@@ -427,26 +432,28 @@ class TeamworkTest extends TestCase
         $olesya = User::factory()->create(['handle' => 'олеся', 'name' => 'Олеся', 'is_admin' => true, 'password' => 'длинный-пароль']);
         $orbita = app(Groups::class)->create($this->zhenya, 'orbita', '2222', false);
         $orbita->members()->attach($olesya);
+        $this->api->user->linkSessions()->create(['name' => 'пет', 'key_hash' => 'x'])->groups()->attach($orbita);
+        $orbita->sessions()->attach($this->connect($olesya, 'дизайн'));
         $sign = fn (array $args) => $this->tool($this->zhenya, SetSignature::class, ['session' => 'api', ...$args]);
 
         $sign(['group' => 'mobius', 'text' => ' Женя, бэкенд '])->assertOk();
-        $this->tool($this->vlad, ListPeers::class)->assertSee('Женя, бэкенд');
-        $this->tool($olesya, ListPeers::class)->assertSee('"name":"Женя"')->assertDontSee('бэкенд');
+        $this->tool($this->vlad, ListPeers::class, ['session' => 'ревью'])->assertSee('Женя, бэкенд');
+        $this->tool($olesya, ListPeers::class, ['session' => 'дизайн'])->assertSee('"name":"Женя"')->assertDontSee('бэкенд');
         $this->actingAs($olesya)->get('/people')->assertDontSee('бэкенд');
         $this->get("/groups/{$orbita->id}")->assertInertia(fn ($page) => $page->where('members.0.name', 'Женя'));
 
         $toVlad = app(Mailbox::class)->send($this->api, 'влад/ревью', 'привет', null, [], true);
-        $toOlesya = app(Mailbox::class)->send($this->api, 'олеся', 'привет', null, [], true);
+        $toOlesya = app(Mailbox::class)->send(LinkSession::firstWhere('name', 'пет'), 'олеся', 'привет', null, [], true);
         $this->assertStringContainsString('From: женя/api (another person, group mobius, signs as "Женя, бэкенд")', Frame::message($toVlad));
         $this->assertStringNotContainsString('signs as', Frame::message($toOlesya));
         $this->assertSame('Женя, бэкенд', app(MeatCounter::class)->week($this->vlad)['total']['most_wanted']['name']);
         $this->assertSame('Женя', app(MeatCounter::class)->week($olesya)['total']['most_wanted']['name']);
 
         $sign(['text' => 'Евгений', 'everywhere' => true])->assertOk();
-        $this->tool($olesya, ListPeers::class)->assertSee('Евгений');
-        $this->tool($this->vlad, ListPeers::class)->assertDontSee('Евгений');
+        $this->tool($olesya, ListPeers::class, ['session' => 'дизайн'])->assertSee('Евгений');
+        $this->tool($this->vlad, ListPeers::class, ['session' => 'ревью'])->assertDontSee('Евгений');
         $sign(['group' => 'mobius'])->assertOk();
-        $this->tool($this->vlad, ListPeers::class)->assertSee('Евгений')->assertDontSee('бэкенд');
+        $this->tool($this->vlad, ListPeers::class, ['session' => 'ревью'])->assertSee('Евгений')->assertDontSee('бэкенд');
     }
 
     public function test_signature_cannot_be_someone_elses_name_or_break_the_header(): void
@@ -486,7 +493,7 @@ class TeamworkTest extends TestCase
         $this->connect($this->zhenya, 'без группы');
         $sign('без группы')->assertHasErrors()->assertSee('not in any group');
         $sign('api')->assertOk()->assertSee('mobius');
-        $this->tool($this->vlad, ListPeers::class)->assertSee('Женя бэкендер');
+        $this->tool($this->vlad, ListPeers::class, ['session' => 'ревью'])->assertSee('Женя бэкендер');
         $this->assertSame('Женя', $this->zhenya->fresh()->name);
         $this->tool($this->zhenya, JoinGroup::class, ['session' => 'api', 'group' => 'mobius'])->assertSee('Женя бэкендер');
 

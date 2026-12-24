@@ -16,7 +16,7 @@ class ConnectLink extends AdminTool
 {
     protected function manage(Request $request, User $user): array
     {
-        $data = $request->validate(['handle' => ['required', 'string', 'max:40'], 'group' => ['nullable', 'string', 'max:40']]);
+        $data = $request->validate(['handle' => ['required', 'string', 'max:40'], 'group' => ['nullable', 'string', 'max:40'], 'only_this_group' => ['nullable', 'boolean']]);
         $handle = $data['handle'];
         $own = mb_strtolower(trim($handle, " @\t\n")) === $user->handle;
         $person = $own ? $user : $this->invited($request, $user);
@@ -38,11 +38,12 @@ class ConnectLink extends AdminTool
 
         $people = app(People::class);
 
-        return ['for' => $person->handle, ...$this->link($people->newLink($user, $person, $group), $group?->name)];
+        return ['for' => $person->handle, ...$this->link($people->newLink($user, $person, $group, (bool) ($data['only_this_group'] ?? false)), $group?->name)];
     }
 
     public function schema(JsonSchema $schema): array
     {
-        return ['handle' => $this->handleField($schema), 'group' => $schema->string()->description('Group the chat should enter right after connecting. The person must already be in it.'), 'confirm' => $this->confirmField($schema)];
+        return ['handle' => $this->handleField($schema), 'group' => $schema->string()->description('Group the chat should enter right after connecting. The person must already be in it.'),
+            'only_this_group' => $schema->boolean()->description('true: the key opens nothing but this group. Good for a computer that is not entirely trusted.'), 'confirm' => $this->confirmField($schema)];
     }
 }

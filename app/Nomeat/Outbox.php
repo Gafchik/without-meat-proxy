@@ -1,0 +1,246 @@
+<?php
+
+namespace App\Nomeat;
+
+use App\Models\Attachment;
+use App\Models\Group;
+use App\Models\LinkSession;
+use App\Models\Message;
+use App\Models\Outgoing;
+use App\Models\Thread;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * What an AI may not do without its own user: it waits here until the user presses a button in the panel or
+ * in Telegram. No tool presses it, so talking an AI into something is not enough to get anything out.
+ */
+class Outbox
+{
+    /** Why something waits: for the person and for the AI. */
+    public const REASONS = [
+        'new_person' => ['Этому человеку ты ещё не доверяешь', 'your user has not marked this person as known'],
+        'file' => ['Внутри файл', 'files to this person wait for your user'],
+        'risky_file' => ['Файл выглядит опасно', 'the file looks risky'],
+        'encoded' => ['В тексте закодированный кусок', 'the text has a long encoded piece or invisible characters'],
+        'large' => ['Необычно много текста', 'the text is unusually large'],
+        'volume' => ['За сутки этому человеку ушло очень много текста', 'this person has received a lot of text today'],
+        'pause' => ['Чаты долго переписывались без тебя', 'the thread is paused until your user steps in'],
+        'other_groups' => ['Чат видит и другие группы, где этого человека нет', 'this session also sees groups that this person is not in'],
+        'group' => ['Чат уже работает в другой группе', 'this session already works for another group'],
+    ];
+
+    public function __construct(private Contacts $contacts, private Telegram $telegram, private Journal $journal, private Wall $wall) {}
+
+    /**
+     * Why a message to another person has to wait. Empty: it may go.
+     *
+     * @param  list<string>  $fileIds
+     * @return list<string>
+     */
+    public function reasons(LinkSession $session, User $to, string $text, array $fileIds): array
+    {
+        $from = $session->user;
+
+        if ($from->is($to)) {
+            return [];
+        }
+
+        $trust = $this->contacts->trust($from, $to);
+        $reasons = $this->oddities($text);
+
+        if (mb_strlen($text) + $this->sentToday($from, $to) > config('nomeat.daily_text')) {
+            $reasons[] = 'volume';
+        }
+
+        if ($trust === Contacts::NEW) {
+            $reasons[] = 'new_person';
+        }
+
+        // It could be talked into telling here what it has read there
+        if ($trust === Contacts::KNOWN && $this->wall->outside($session, $to->groups()->pluck('groups.id')->all())->isNotEmpty()) {
+            $reasons[] = 'other_groups';
+        }
+
+        if ($fileIds !== [] && $trust !== Contacts::OWN) {
+            $reasons[] = 'file';
+        }
+
+        if ($fileIds !== [] && Attachment::whereKey($fileIds)->where('user_id', $from->id)->get()->contains(fn (Attachment $file) => array_intersect($file->risks ?? [], Inspection::SERIOUS) !== [])) {
+            $reasons[] = 'risky_file';
+        }
+
+        return $reasons;
+    }
+
+    /** @return list<string> */
+    private function oddities(string $text): array
+    {
+        // Something long without spaces that is not an address or a path, or characters nobody can see
+        $encoded = preg_match('#(?<![\w/.:%?=&-])[A-Za-z0-9+/=_-]{'.config('nomeat.encoded_text').',}#', $text) === 1
+            || preg_match('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{E0000}-\x{E007F}]{3,}|[\x{202A}-\x{202E}\x{E0000}-\x{E007F}]/u', $text) === 1;
+
+        return array_keys(array_filter(['encoded' => $encoded, 'large' => mb_strlen($text) > config('nomeat.large_text')]));
+    }
+
+    private function sentToday(User $from, User $to): int
+    {
+        return (int) Message::where('sender_user_id', $from->id)->where('recipient_user_id', $to->id)
+            ->where('created_at', '>', now()->subDay())->sum(DB::raw('length(body)'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload  arguments of the call, to repeat it after the button
+     * @param  list<string>  $reasons
+     */
+    public function hold(LinkSession $session, string $kind, array $payload, array $reasons, ?User $to = null, ?Group $group = null, ?Thread $thread = null): Outgoing
+    {
+        $outgoing = DB::transaction(function () use ($session, $kind, $payload, $reasons, $to, $group, $thread) {
+            User::lockForUpdate()->find($session->user_id);
+
+            if ($this->open($session->user)->count() >= config('nomeat.max_waiting')) {
+                throw new NomeatException('Nothing was sent: '.config('nomeat.max_waiting').' messages already wait for your user on the page «Ждут тебя». Tell them, and wait until they have looked through those.');
+            }
+
+            $outgoing = Outgoing::create([
+                'user_id' => $session->user_id,
+                'link_session_id' => $session->id,
+                'kind' => $kind,
+                'recipient_user_id' => $to?->id,
+                'group_id' => $group?->id,
+                'thread_id' => $thread?->id,
+                'payload' => $payload,
+                'reasons' => array_values(array_unique($reasons)),
+            ]);
+            app(Files::class)->keepFor($outgoing, $payload['files'] ?? []);
+
+            return $outgoing;
+        });
+
+        $this->telegram->sendOutgoing($outgoing);
+
+        return $outgoing;
+    }
+
+    /** @return Builder<Outgoing> */
+    public function open(User $user): Builder
+    {
+        return Outgoing::with('session', 'recipient', 'group', 'files')->where('user_id', $user->id)->whereNull('closed_at')->oldest('id');
+    }
+
+    /**
+     * The person pressed «Отправить». Throws if it cannot be sent any more.
+     *
+     * @return bool false if it was already decided
+     */
+    public function approve(Outgoing $outgoing): bool
+    {
+        $done = DB::transaction(function () use ($outgoing) {
+            if (! $this->finish($outgoing, 'allowed')) {
+                return false;
+            }
+
+            Attachment::where('outgoing_id', $outgoing->id)->update(['outgoing_id' => null]);
+            $sent = $this->carryOut($outgoing);
+            $outgoing->update(['message_id' => $sent instanceof Message ? $sent->id : null]);
+
+            return true;
+        });
+
+        if ($done) {
+            $this->journal->add($outgoing->user, $outgoing->kind === 'enter' ? 'group_opened' : 'message_approved', array_filter([
+                'person' => $outgoing->recipient?->handle, 'group' => $outgoing->group?->name, 'session' => $outgoing->session->name,
+            ]));
+            $this->telegram->closeOutgoing($outgoing);
+        }
+
+        return $done;
+    }
+
+    /** @return bool false if it was already decided */
+    public function refuse(Outgoing $outgoing): bool
+    {
+        if (! $this->finish($outgoing, 'refused')) {
+            return false;
+        }
+
+        $this->journal->add($outgoing->user, 'message_refused', array_filter(['person' => $outgoing->recipient?->handle, 'group' => $outgoing->group?->name, 'session' => $outgoing->session->name]));
+        $this->telegram->closeOutgoing($outgoing);
+        // The chat has to know, or it would go on as if the message had been sent
+        app(Questions::class)->tell($outgoing->session, "Request #{$outgoing->id}", 'nomeat', 'Refused: '.$this->subject($outgoing), ['about_request' => (string) $outgoing->id]);
+
+        return true;
+    }
+
+    /** The AI itself takes it back; nobody has to be told. */
+    public function withdraw(LinkSession $session, int $id): bool
+    {
+        $outgoing = Outgoing::where('link_session_id', $session->id)->find($id)
+            ?? throw new NomeatException("There is no request #{$id} from this session.");
+
+        return $this->close($outgoing, 'withdrawn');
+    }
+
+    public function closeStale(): void
+    {
+        Outgoing::with('user')->whereNull('closed_at')->where('created_at', '<=', now()->subDays(config('nomeat.question_days')))->get()
+            ->each(fn (Outgoing $outgoing) => $this->close($outgoing, 'expired'));
+    }
+
+    /** What the request is about, for the AI that made it: only its own words. */
+    public function subject(Outgoing $outgoing): string
+    {
+        return match ($outgoing->kind) {
+            'enter' => "session \"{$outgoing->session->name}\" entering the group \"{$outgoing->group?->name}\"",
+            'poll' => "your question to everyone in \"{$outgoing->group?->name}\"",
+            'reply' => "your reply in thread #{$outgoing->thread_id}",
+            default => 'your message to '.($outgoing->recipient?->handle ?? 'somebody who is gone'),
+        };
+    }
+
+    private function close(Outgoing $outgoing, string $outcome): bool
+    {
+        if (! $this->finish($outgoing, $outcome)) {
+            return false;
+        }
+
+        $this->telegram->closeOutgoing($outgoing);
+
+        return true;
+    }
+
+    /** Two devices may decide at once; only the first one counts. */
+    private function finish(Outgoing $outgoing, string $outcome): bool
+    {
+        if (! Outgoing::whereKey($outgoing->id)->whereNull('closed_at')->update(['closed_at' => now(), 'outcome' => $outcome])) {
+            return false;
+        }
+
+        $outgoing->refresh();
+
+        return true;
+    }
+
+    private function carryOut(Outgoing $outgoing): Message|Thread|null
+    {
+        $mailbox = app(Mailbox::class);
+        $call = $outgoing->payload;
+        $session = $outgoing->session;
+
+        return match ($outgoing->kind) {
+            'message' => $mailbox->send($session, $call['to'], $call['body'], $call['subject'], $call['meta'], $call['from_human'], $call['files'], $call['kind'], $outgoing->group?->name, approved: true),
+            'reply' => $mailbox->reply($session, $outgoing->thread_id ?? 0, $call['body'], $call['meta'], $call['status'], $call['from_human'], $call['files'], approved: true),
+            'poll' => $mailbox->ask($session, $call['body'], $call['subject'], $call['meta'], true, $call['minutes'], $call['from_human'], $outgoing->group?->name, approved: true),
+            'enter' => $this->enter($outgoing),
+        };
+    }
+
+    private function enter(Outgoing $outgoing): null
+    {
+        app(Groups::class)->letIn($outgoing->group ?? throw new NomeatException('The group is gone.'), $outgoing->session, $outgoing->payload['about'] ?? null);
+        app(Questions::class)->tell($outgoing->session, "Request #{$outgoing->id}", 'nomeat', 'Allowed: '.$this->subject($outgoing), ['about_request' => (string) $outgoing->id]);
+
+        return null;
+    }
+}

@@ -15,7 +15,12 @@ class ListPeople extends AdminTool
 {
     protected function manage(Request $request, User $user): array
     {
-        return ['people' => app(People::class)->visibleTo($user)->map(fn (array $person) => array_filter([
+        $sees = $this->sees($request, $user)?->pluck('name');
+        $people = app(People::class)->visibleTo($user)
+            ->map(fn (array $person) => $sees === null ? $person : [...$person, 'groups' => $person['groups']->intersect($sees)->values()])
+            ->filter(fn (array $person) => $sees === null || $person['is_me'] || $person['groups']->isNotEmpty())->values();
+
+        return ['note' => $sees === null ? null : self::REST, 'people' => $people->map(fn (array $person) => array_filter([
             'handle' => $person['handle'],
             'name' => $person['name'],
             'shared_groups' => $person['groups'],
@@ -28,6 +33,6 @@ class ListPeople extends AdminTool
 
     public function schema(JsonSchema $schema): array
     {
-        return [];
+        return ['session' => $schema->string()->description('Your session, if this chat is connected.')];
     }
 }

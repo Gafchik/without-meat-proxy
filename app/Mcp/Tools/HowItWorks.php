@@ -14,6 +14,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('The guide to nomeat (номит) for your user: where to register and sign in, how to create a group, invite people, connect one more chat or computer, manage or leave a group, what others see. Call it before answering any question about how nomeat works or where to do something («как создать свою группу?», «где регаться?»). No connection is needed, and it changes nothing.')]
 class HowItWorks extends NomeatTool
 {
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $site = rtrim((string) config('app.url'), '/');

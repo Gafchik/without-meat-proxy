@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Panel;
 use App\Http\Controllers\Controller;
 use App\Models\Group;
 use App\Models\User;
+use App\Nomeat\Contacts;
+use App\Nomeat\Limits;
 use App\Nomeat\NomeatException;
 use App\Nomeat\PanelAccess;
 use App\Nomeat\People;
@@ -46,6 +48,13 @@ class PersonController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $request->merge(['handle' => mb_strtolower(trim((string) $request->input('handle')))]);
+
+        try {
+            app(Limits::class)->naming($request->user());
+        } catch (NomeatException) {
+            return back()->withErrors(['handle' => 'Слишком много попыток за день. Продолжи завтра.']);
+        }
+
         $data = $request->validate([
             'handle' => ['required', 'string', $this->handleRule(...)],
             'name' => ['nullable', 'string', 'max:100'],
@@ -62,7 +71,7 @@ class PersonController extends Controller
                 return back()->withErrors(['name' => self::NAME_PROBLEMS[$problem]]);
             }
 
-            return back()->withErrors(['handle' => 'Ты уже добавил '.config('nomeat.max_invited').' человек, больше нельзя. Остальные могут зарегистрироваться сами.']);
+            return back()->withErrors(['handle' => 'Ты уже добавил столько людей, сколько можно. Остальные могут зарегистрироваться сами.']);
         }
 
         return $this->showLink($user);
@@ -79,6 +88,30 @@ class PersonController extends Controller
         $signatures->set($request->user(), null, $name);
 
         return back();
+    }
+
+    /** Trust is given only here: an AI could be talked into it. */
+    public function trust(Request $request, int $id, Contacts $contacts): RedirectResponse
+    {
+        $level = $request->validate(['level' => ['required', Rule::in(Contacts::LEVELS)]])['level'];
+        $contacts->setTrust($request->user(), $this->known($request, $id), $level);
+
+        return back();
+    }
+
+    public function block(Request $request, int $id, Contacts $contacts): RedirectResponse
+    {
+        $contacts->block($request->user(), $this->known($request, $id), $request->boolean('block'));
+
+        return back();
+    }
+
+    private function known(Request $request, int $id): User
+    {
+        $person = $this->people->visibleTo($request->user())->firstWhere('id', $id);
+        abort_if($person === null || $person['is_me'], 404);
+
+        return User::findOrFail($id);
     }
 
     public function command(Request $request, int $id): RedirectResponse

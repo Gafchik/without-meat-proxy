@@ -14,17 +14,16 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Shows messages this session has not handled yet. They normally arrive on their own; call this when your user asks or when you may have missed something.')]
 class Inbox extends NomeatTool
 {
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $request->validate(['all' => ['nullable', 'boolean']]);
 
         return ['messages' => $this->mailbox->inbox($this->session($request), (bool) $request->get('all', false))->map(fn (Message $message) => [
             ...$this->present($message),
-            // The same marks that a socket event carries, for those who read only here
-            ...array_filter([
-                'answer_of_your_own_user' => $message->thread->kind === 'answer',
-                'note_from_nomeat' => Frame::note($message),
-            ]),
+            // The same that a socket event carries, for those who read only here
+            ...array_filter(['note_from_nomeat' => $message->recalled_at === null ? Frame::note($message) : null]),
         ])];
     }
 
@@ -32,7 +31,7 @@ class Inbox extends NomeatTool
     {
         return [
             'session' => $this->sessionField($schema),
-            'all' => $schema->boolean()->description('true: across all sessions of your user.'),
+            'all' => $schema->boolean()->description('true: also what other sessions of your user have not handled, within the groups this session is in.'),
         ];
     }
 }

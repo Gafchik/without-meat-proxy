@@ -2,6 +2,7 @@
 
 namespace App\Nomeat;
 
+use App\Models\Outgoing;
 use App\Models\Question;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
@@ -51,6 +52,67 @@ class Telegram
         if ($sent) {
             $question->update(['telegram_message_id' => $sent['message_id']]);
         }
+    }
+
+    /**
+     * With a file the button is only in the panel: there the person sees what is inside, and the file itself
+     * does not travel through Telegram.
+     */
+    public function sendOutgoing(Outgoing $outgoing): void
+    {
+        if (! $this->enabled() || $outgoing->user->telegram_id === null) {
+            return;
+        }
+
+        $files = $outgoing->files()->exists();
+        $rows = $files ? [[['text' => 'Посмотреть в панели', 'url' => rtrim((string) config('app.url'), '/').'/questions']]]
+            : [[['text' => $outgoing->kind === 'enter' ? 'Пустить' : 'Отправить', 'callback_data' => "o:{$outgoing->id}:yes"]]];
+        $sent = $this->call('sendMessage', [
+            'chat_id' => $outgoing->user->telegram_id,
+            'text' => $this->describe($outgoing),
+            'reply_markup' => ['inline_keyboard' => [...$rows, [['text' => $outgoing->kind === 'enter' ? 'Не пускать' : 'Не отправлять', 'callback_data' => "o:{$outgoing->id}:no"]]]],
+        ]);
+
+        if ($sent) {
+            $outgoing->update(['telegram_message_id' => $sent['message_id']]);
+        }
+    }
+
+    public function closeOutgoing(Outgoing $outgoing): void
+    {
+        if (! $this->enabled() || $outgoing->telegram_message_id === null || $outgoing->user->telegram_id === null) {
+            return;
+        }
+
+        $this->call('editMessageText', [
+            'chat_id' => $outgoing->user->telegram_id,
+            'message_id' => $outgoing->telegram_message_id,
+            'text' => $this->describe($outgoing)."\n\n".match ($outgoing->outcome) {
+                'allowed' => '✅ Разрешено',
+                'refused' => '⛔ Запрещено',
+                default => '➖ Уже не нужно',
+            },
+        ]);
+    }
+
+    /** Names and texts are chosen by others, so what the server says stands first and apart. */
+    private function describe(Outgoing $outgoing): string
+    {
+        $chat = $outgoing->session->name;
+        $group = $outgoing->group ? " в группе «{$outgoing->group->name}»" : '';
+        $head = match ($outgoing->kind) {
+            'enter' => "🚪 Чат {$chat} просится в группу «{$outgoing->group?->name}». Он будет видеть переписку и этой группы, и тех, где уже есть.",
+            'poll' => "📤 Чат {$chat} хочет спросить всех{$group}",
+            default => $outgoing->recipient_user_id === $outgoing->user_id ? "📤 Чат {$chat} хочет написать другому твоему чату" : "📤 Чат {$chat} хочет написать: {$outgoing->recipient?->handle}{$group}",
+        };
+        $files = $outgoing->files()->pluck('name')->implode(', ');
+
+        return implode("\n", array_filter([
+            $head,
+            'Почему спрашиваю: '.mb_strtolower(implode('; ', array_map(fn (string $code) => Outbox::REASONS[$code][0] ?? $code, $outgoing->reasons))).'.',
+            $files !== '' ? "Файлы: {$files}" : null,
+            isset($outgoing->payload['body']) ? "\nТекст:\n".mb_substr($outgoing->payload['body'], 0, 2500).(mb_strlen($outgoing->payload['body']) > 2500 ? '… Целиком в панели.' : '') : null,
+        ]));
     }
 
     /** Something the person should know right away. */
@@ -122,7 +184,32 @@ class Telegram
             }
         }
 
+        if ($user && preg_match('/^o:(\d+):(yes|no)$/', $callback['data'] ?? '', $m)) {
+            $note = $this->decide($user, (int) $m[1], $m[2] === 'yes');
+        }
+
         $this->call('answerCallbackQuery', ['callback_query_id' => $callback['id'], 'text' => $note]);
+    }
+
+    private function decide(User $user, int $id, bool $yes): string
+    {
+        $outgoing = Outgoing::with('user', 'session', 'recipient', 'group')->where('user_id', $user->id)->find($id);
+
+        // A file is looked at before it leaves, and that is only possible in the panel
+        if ($outgoing && $yes && $outgoing->files()->exists()) {
+            return 'Там файл, посмотри его в панели';
+        }
+
+        try {
+            return match (true) {
+                $outgoing === null => 'Этого уже нет',
+                ! ($yes ? app(Outbox::class)->approve($outgoing) : app(Outbox::class)->refuse($outgoing)) => 'Уже решено',
+                $yes => 'Готово',
+                default => 'Не отправлю',
+            };
+        } catch (NomeatException) {
+            return 'Не вышло: общей группы больше нет, нажат «Стоп» или чат удалён';
+        }
     }
 
     private function handleText(array $message): void
@@ -140,6 +227,13 @@ class Telegram
 
         if (! $user) {
             $this->say($id, 'Привет! Чтобы получать вопросы от своих Клодов, открой панель nomeat, раздел «Ждут тебя», и нажми «Подключить Telegram».');
+
+            return;
+        }
+
+        if (in_array($text, ['/stop', '/go'], true)) {
+            app(Emergency::class)->{$text === '/stop' ? 'stop' : 'resume'}($user);
+            $this->say($id, $text === '/stop' ? 'Стоп. Другим людям от твоих чатов больше ничего не уходит, ссылки на твои файлы не работают. Снять: /go' : 'Снял «Стоп». Чаты снова могут писать.');
 
             return;
         }
@@ -166,7 +260,7 @@ class Telegram
         User::where('telegram_id', $telegramId)->update(['telegram_id' => null]);
         $user->update(['telegram_id' => $telegramId]);
 
-        return "Готово, {$user->name}. Сюда будут приходить вопросы от твоих Клодов.";
+        return "Готово, {$user->name}. Сюда будут приходить вопросы от твоих Клодов и то, что ждёт твоего «Отправить». Чтобы разом остановить всё исходящее, напиши /stop.";
     }
 
     private function person(mixed $telegramId): ?User

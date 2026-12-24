@@ -44,6 +44,9 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::delete('/groups/{id}', [GroupController::class, 'destroy']);
     Route::post('/groups/{id}/invites', [GroupController::class, 'invite']);
     Route::put('/groups/{id}/members/{userId}/inviting', [GroupController::class, 'allowInviting']);
+    Route::put('/groups/{id}/retention', [GroupController::class, 'retention']);
+    Route::delete('/groups/{id}/bans/{userId}', [GroupController::class, 'unban']);
+    Route::put('/notes/{noteId}/approve', [GroupController::class, 'approveNote']);
     Route::delete('/groups/{id}/members/{userId}', [GroupController::class, 'removeMember']);
 
     Route::put('/groups/{id}/signature', [GroupController::class, 'sign']);
@@ -53,6 +56,10 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/questions', [QuestionController::class, 'index']);
     Route::post('/questions/{id}/answer', [QuestionController::class, 'answer']);
     Route::delete('/questions/{id}', [QuestionController::class, 'close']);
+    Route::post('/outgoing/{id}/approve', [QuestionController::class, 'approve']);
+    Route::post('/outgoing/{id}/refuse', [QuestionController::class, 'refuse']);
+    Route::get('/outgoing/{id}/files/{fileId}', [QuestionController::class, 'file'])->where('fileId', '[0-9a-z]{26}');
+    Route::delete('/messages/{id}', [QuestionController::class, 'recall']);
     Route::post('/telegram', [QuestionController::class, 'connectTelegram']);
     Route::delete('/telegram', [QuestionController::class, 'disconnectTelegram']);
 
@@ -60,6 +67,10 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::delete('/sessions/{id}', [SessionController::class, 'destroy']);
 
     Route::get('/security', [SecurityController::class, 'index']);
+    Route::post('/security/stop', [SecurityController::class, 'stop']);
+    Route::delete('/security/stop', [SecurityController::class, 'resume']);
+    Route::put('/security/presence', [SecurityController::class, 'presence']);
+    Route::delete('/security/account', [SecurityController::class, 'deleteAccount']);
     Route::delete('/security/keys', [SecurityController::class, 'revokeKeys']);
     Route::delete('/security/keys/{id}', [SecurityController::class, 'revokeKey']);
     Route::put('/security/password', [SecurityController::class, 'changePassword']);
@@ -71,6 +82,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
     Route::get('/people', [PersonController::class, 'index']);
     Route::post('/people', [PersonController::class, 'store']);
+    Route::put('/people/{id}/trust', [PersonController::class, 'trust']);
+    Route::put('/people/{id}/block', [PersonController::class, 'block']);
     Route::put('/me/name', [PersonController::class, 'rename']);
     Route::post('/people/{id}/command', [PersonController::class, 'command']);
     Route::post('/people/{id}/panel', [PersonController::class, 'grantPanel']);

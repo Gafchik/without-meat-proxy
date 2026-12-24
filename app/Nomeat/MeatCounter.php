@@ -18,9 +18,9 @@ class MeatCounter
     /**
      * @return array{total: array<string, mixed>, groups: Collection<int, array<string, mixed>>} groups keyed by id
      */
-    public function week(User $user): array
+    public function week(User $user, ?Collection $groups = null): array
     {
-        $groups = $user->groups()->orderBy('name')->get();
+        $groups ??= $user->groups()->orderBy('name')->get();
 
         // Poll summaries come from the server, and "answer" threads carry a decision that
         // is counted when Claude passes it on, so neither is a message between Claudes

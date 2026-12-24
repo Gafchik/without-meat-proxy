@@ -5,6 +5,8 @@ namespace App\Nomeat;
 use App\Models\Group;
 use App\Models\LinkSession;
 use App\Models\Message;
+use App\Models\Outgoing;
+use App\Models\Question;
 use App\Models\Thread;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,12 +25,20 @@ class Mailbox
         private SecretScanner $secrets,
         private Files $files,
         private Groups $groups,
+        private Wall $wall,
+        private Contacts $contacts,
+        private Outbox $outbox,
+        private Limits $limits,
     ) {}
 
     /** @return array{session: LinkSession, key: string, resumed: bool, url: string, pending: int} */
     public function connect(User $user, string $name, ?string $about, ?string $key, bool $takeover, ?string $model = null, ?string $program = null, ?int $tokenId = null): array
     {
         $name = $this->normalizeName($name);
+
+        if ($kind = $this->secrets->find((string) $about)) {
+            throw new NomeatException("Not connected: the description seems to contain a secret ({$kind}). People of the group would see it, so remove it.");
+        }
 
         [$session, $key, $resumed] = DB::transaction(function () use ($user, $name, $about, $key, $takeover, $model, $program, $tokenId) {
             $session = LinkSession::where('user_id', $user->id)->where('name', $name)->lockForUpdate()->first();
@@ -46,6 +56,10 @@ class Mailbox
                 throw new NomeatException('Your user already has '.config('nomeat.max_sessions').' sessions, which is the limit. Offer to delete old ones with delete_session, or connect under an existing name.');
             }
 
+            if ($session === null) {
+                $this->limits->newSession($user);
+            }
+
             $session ??= new LinkSession(['user_id' => $user->id, 'name' => $name]);
             $session->key_hash = hash('sha256', $key);
             $session->token_id = $tokenId;
@@ -56,6 +70,10 @@ class Mailbox
 
             return [$session, $key, $sameChat];
         });
+
+        if ($about !== null) {
+            $this->groups->describe($session, $about);
+        }
 
         if ($session->isDispatcher()) {
             $this->adoptUnclaimed($session);
@@ -72,11 +90,14 @@ class Mailbox
 
     public function ownSession(User $user, string $name): LinkSession
     {
-        return LinkSession::where('user_id', $user->id)->where('name', $this->normalizeName($name))->first()
+        $session = LinkSession::where('user_id', $user->id)->where('name', $this->normalizeName($name))->first()
             ?? throw new NomeatException("There is no session \"{$name}\". Call connect first.");
+
+        // The same object, because it knows which key the call came with
+        return $session->setRelation('user', $user);
     }
 
-    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = [], string $kind = 'message', ?string $group = null): Message
+    public function send(LinkSession $from, string $to, string $body, ?string $subject, array $meta, bool $fromHuman, array $files = [], string $kind = 'message', ?string $group = null, bool $approved = false): Message|Outgoing
     {
         [$user, $session, $via] = $this->resolveAddress($from, $to, $group);
 
@@ -88,9 +109,18 @@ class Mailbox
             throw new NomeatException('The text is longer than '.config('nomeat.max_body').' characters in total. Shorten it or attach the details as a file.');
         }
 
-        $this->guardContent($from, $body, $subject, $meta);
+        $this->requireOpenWay($from->user, $user);
+        $approved || $this->limits->pair($from->user, $user);
+        $this->guardContent($from, $body, $subject, $meta, counted: ! $approved);
+        $text = implode("\n", [$body, $subject ?? '', ...array_values($meta)]);
 
-        $message = DB::transaction(function () use ($from, $user, $session, $via, $body, $subject, $meta, $fromHuman, $files, $kind) {
+        if (! $approved && $reasons = $this->outbox->reasons($from, $user, $text, $files)) {
+            $call = ['to' => $session ? $session->label() : $user->handle, 'body' => $body, 'subject' => $subject, 'meta' => $meta, 'files' => $files, 'kind' => $kind, 'from_human' => $fromHuman];
+
+            return $this->outbox->hold($from, 'message', $call, $reasons, $user, $via);
+        }
+
+        $message = DB::transaction(function () use ($approved, $from, $user, $session, $via, $body, $subject, $meta, $fromHuman, $files, $kind) {
             $thread = Thread::create([
                 'group_id' => $via?->id,
                 'kind' => $kind,
@@ -99,53 +129,67 @@ class Mailbox
                 'from_session_id' => $from->id,
                 'to_user_id' => $user->id,
                 'to_session_id' => $session?->id,
-                'auto_streak' => $fromHuman ? 0 : 1,
+                'auto_streak' => $approved ? 0 : 1,
             ]);
 
             return $this->append($thread, 'from', $from, $user->id, $session?->id, $body, $meta, $fromHuman, $files);
         });
 
-        $this->waker->wake($message->recipient_session_id);
+        DB::afterCommit(fn () => $this->waker->wake($message->recipient_session_id));
 
         return $message;
     }
 
-    public function reply(LinkSession $from, int $threadId, string $body, array $meta, ?string $status, bool $fromHuman, array $files = []): Message
+    public function reply(LinkSession $from, int $threadId, string $body, array $meta, ?string $status, bool $fromHuman, array $files = [], bool $approved = false): Message|Outgoing
     {
-        $this->thread($from->user, $threadId);
-        $this->guardContent($from, $body, null, $meta);
+        $thread = $this->wall->thread($from, $threadId);
+        $side = $this->requireSide($thread, $from);
+        $this->requireReplies($thread);
+        $other = User::findOrFail($side === 'from' ? $thread->to_user_id : $thread->from_user_id);
+        $this->requireOpenWay($from->user, $other);
+        $approved || $this->limits->pair($from->user, $other);
+        $this->guardContent($from, $body, null, $meta, counted: ! $approved);
 
-        $message = DB::transaction(function () use ($from, $threadId, $body, $meta, $status, $fromHuman, $files) {
+        $decided = $approved || ($this->paused($thread) && $this->decision($thread, $from->user) !== null);
+
+        if (! $approved) {
+            $reasons = $this->outbox->reasons($from, $other, implode("\n", [$body, ...array_values($meta)]), $files);
+
+            if ($this->paused($thread) && ! $decided) {
+                $this->requirePause($thread, $fromHuman);
+                $reasons[] = 'pause';
+            }
+
+            if ($reasons !== []) {
+                $call = ['body' => $body, 'meta' => $meta, 'status' => $status, 'files' => $files, 'from_human' => $fromHuman];
+
+                return $this->outbox->hold($from, 'reply', $call, $reasons, $other, $thread->group, $thread);
+            }
+        }
+
+        $message = DB::transaction(function () use ($from, $threadId, $body, $meta, $status, $fromHuman, $files, $decided) {
             $thread = Thread::lockForUpdate()->findOrFail($threadId);
             $side = $this->requireSide($thread, $from);
+            $this->requireReplies($thread);
 
-            if ($thread->kind === 'answer') {
-                throw new NomeatException('This is an answer from your own user. Nothing to reply here: continue in this chat and call ack.');
+            // It may have been paused a moment ago by the other side
+            if ($this->paused($thread) && ! $decided) {
+                $this->requirePause($thread, false);
             }
 
-            if ($thread->kind === 'poll') {
-                throw new NomeatException('This thread only collects answers. To talk to one of the people, reply in their own thread; its id is next to their answer.');
+            if ($this->paused($thread)) {
+                $this->decision($thread, $from->user)?->update(['used_at' => now()]);
             }
 
-            $this->requireSharedGroup($thread);
-
-            if (! $fromHuman && $thread->status === 'waiting_human') {
-                throw new NomeatException('The thread is waiting for a human decision. Do not reply on your own: wait for your user and send their decision with from_human=true.');
-            }
-
-            if (! $fromHuman && $thread->auto_streak >= config('nomeat.max_auto_streak')) {
-                throw new NomeatException("The thread has {$thread->auto_streak} messages in a row without a human, so it is paused. Briefly tell your user what it is about and ask what to answer. Then send it with from_human=true.");
-            }
-
-            $thread->auto_streak = $fromHuman ? 0 : $thread->auto_streak + 1;
+            $thread->auto_streak = $decided ? 0 : $thread->auto_streak + 1;
 
             // Only the human who was asked can lift the pause
-            if ($fromHuman && $thread->status === 'waiting_human' && $thread->waiting_user_id === $from->user_id) {
+            if ($decided && $thread->status === 'waiting_human' && $thread->waiting_user_id === $from->user_id) {
                 $thread->fill(['status' => 'open', 'waiting_user_id' => null]);
             }
 
             if ($status !== null) {
-                $this->applyStatus($thread, $from, $status, $fromHuman);
+                $this->applyStatus($thread, $from, $status, $decided);
             }
 
             $thread->save();
@@ -164,7 +208,7 @@ class Mailbox
             return $message;
         });
 
-        $this->waker->wake($message->recipient_session_id);
+        DB::afterCommit(fn () => $this->waker->wake($message->recipient_session_id));
 
         return $message;
     }
@@ -173,9 +217,10 @@ class Mailbox
      * Asks everyone the same question. Answers are held back and delivered as one
      * message, so the asker is woken once and not once per recipient.
      */
-    public function ask(LinkSession $from, string $question, ?string $subject, array $meta, bool $people, int $minutes, bool $fromHuman, ?string $group = null): Thread
+    public function ask(LinkSession $from, string $question, ?string $subject, array $meta, bool $people, int $minutes, bool $fromHuman, ?string $group = null, bool $approved = false): Thread|Outgoing
     {
         $via = $people ? $this->pickGroup($from, $from->user->groups()->orderBy('name')->get(), $group) : null;
+        $via && $this->requireOpenWay($from->user);
         $targets = $via ? $this->everyoneElse($from, $via) : $this->otherOnlineSessions($from);
 
         if ($targets->isEmpty()) {
@@ -184,13 +229,22 @@ class Mailbox
                 : 'Your user has no other sessions online, apart from the dispatcher.');
         }
 
-        $this->guardContent($from, $question, $subject, $meta);
+        $this->guardContent($from, $question, $subject, $meta, counted: ! $approved);
 
-        if (! RateLimiter::attempt("nomeat:ask:{$from->user_id}", config('nomeat.poll_limit'), fn () => true, config('nomeat.rate_window'))) {
+        if ($via && ! $approved) {
+            $text = implode("\n", [$question, $subject ?? '', ...array_values($meta)]);
+            $reasons = User::findMany($targets->pluck(0))->flatMap(fn (User $person) => $this->outbox->reasons($from, $person, $text, []))->unique()->values()->all();
+
+            if ($reasons !== []) {
+                return $this->outbox->hold($from, 'poll', ['body' => $question, 'subject' => $subject, 'meta' => $meta, 'minutes' => $minutes, 'from_human' => $fromHuman], $reasons, group: $via);
+            }
+        }
+
+        if (! $approved && ! RateLimiter::attempt("nomeat:ask:{$from->user_id}", config('nomeat.poll_limit'), fn () => true, config('nomeat.rate_window'))) {
             throw new NomeatException('Too many questions to everyone in 10 minutes. Write to a specific person instead.');
         }
 
-        return DB::transaction(function () use ($from, $question, $subject, $meta, $minutes, $fromHuman, $targets, $via) {
+        return DB::transaction(function () use ($approved, $from, $question, $subject, $meta, $minutes, $fromHuman, $targets, $via) {
             $poll = Thread::create([
                 'group_id' => $via?->id,
                 'kind' => 'poll',
@@ -212,7 +266,7 @@ class Mailbox
                     'from_session_id' => $from->id,
                     'to_user_id' => $userId,
                     'to_session_id' => $sessionId,
-                    'auto_streak' => $fromHuman ? 0 : 1,
+                    'auto_streak' => $approved ? 0 : 1,
                 ]);
                 $this->append($thread, 'from', $from, $userId, $sessionId, $question, $meta, $fromHuman, []);
                 DB::afterCommit(fn () => $this->waker->wake($sessionId));
@@ -231,11 +285,11 @@ class Mailbox
         }
     }
 
-    public function setStatus(LinkSession $session, int $threadId, string $status, bool $fromHuman): Thread
+    public function setStatus(LinkSession $session, int $threadId, string $status): Thread
     {
-        $this->thread($session->user, $threadId);
+        $this->wall->thread($session, $threadId);
 
-        return DB::transaction(function () use ($session, $threadId, $status, $fromHuman) {
+        return DB::transaction(function () use ($session, $threadId, $status) {
             $thread = Thread::lockForUpdate()->findOrFail($threadId);
             $this->requireSide($thread, $session);
 
@@ -249,8 +303,13 @@ class Mailbox
                 return $thread;
             }
 
-            $this->applyStatus($thread, $session, $status, $fromHuman);
+            $decision = $thread->status === 'waiting_human' ? $this->decision($thread, $session->user) : null;
+            $this->applyStatus($thread, $session, $status, $decision !== null);
             $thread->save();
+
+            if ($status !== 'waiting_human') {
+                $decision?->update(['used_at' => now()]);
+            }
 
             return $thread;
         });
@@ -259,7 +318,7 @@ class Mailbox
     /** Hands the caller's side of a thread to another session of the same person. */
     public function move(LinkSession $by, int $threadId, string $to): LinkSession
     {
-        $this->thread($by->user, $threadId);
+        $this->wall->thread($by, $threadId);
         $target = $this->ownSession($by->user, Str::after($to, '/'));
 
         DB::transaction(function () use ($by, $threadId, $target) {
@@ -393,18 +452,11 @@ class Mailbox
         return Message::with('thread.group', 'attachments')
             ->where('recipient_user_id', $session->user_id)
             ->whereNull('acked_at')
+            ->whereIn('thread_id', $this->wall->threads(Thread::query(), $session)->select('threads.id'))
             ->unless($all, fn (Builder $q) => $q->where(
                 fn (Builder $q) => $q->where('recipient_session_id', $session->id)->orWhereNull('recipient_session_id')
             ))
             ->oldest('id')->limit(50)->get();
-    }
-
-    public function thread(User $user, int $id): Thread
-    {
-        $thread = Thread::find($id);
-
-        // Same answer for "missing" and "not yours", so ids cannot be probed
-        return $thread?->involves($user) ? $thread : throw new NomeatException("Thread #{$id} does not exist or is not yours.");
     }
 
     /** @return Builder<Message> */
@@ -456,8 +508,15 @@ class Mailbox
             throw new NomeatException("Address \"{$to}\" was not found in the groups of your user. Check list_peers, or write to the person without a session name.");
         }
 
+        $via = $this->pickGroup($from, $shared, $groupName);
+
+        // From its first message on, a chat belongs to that group
+        if (! $from->isDispatcher() && $this->groups->ofSession($from)->isEmpty()) {
+            $this->groups->letIn($via, $from);
+        }
+
         // No session name: goes to the dispatcher, or waits until someone picks it up
-        return [$person, $session, $this->pickGroup($from, $shared, $groupName)];
+        return [$person, $session, $via];
     }
 
     /** @param Collection<int, Group> $groups */
@@ -467,6 +526,19 @@ class Mailbox
             throw new NomeatException('Your user is not in any group yet. Show them list_groups; to join, use join_group.');
         }
 
+        $entered = $this->groups->ofSession($from)->whenEmpty(fn () => $from->user->groups()->whereKey(app(Chats::class)->seen($from->user))->get());
+
+        // A chat that already works for some groups does not reach into the others by writing there
+        if ($entered->isNotEmpty() || $from->isDispatcher()) {
+            $fitting = $groups->whereIn('id', $entered->modelKeys());
+
+            if ($fitting->isEmpty() || ($name !== null && ! $fitting->contains('name', mb_strtolower(trim($name))) && $groups->contains('name', mb_strtolower(trim($name))))) {
+                throw new NomeatException("Session \"{$from->name}\" is not in the group this would go through. Ask your user: they can let it in (join_group), or write from a chat that is there.");
+            }
+
+            $groups = $fitting;
+        }
+
         $names = $groups->pluck('name')->implode('", "');
 
         if ($name !== null) {
@@ -474,12 +546,67 @@ class Mailbox
                 ?? throw new NomeatException("The group \"{$name}\" does not fit here. Possible: \"{$names}\".");
         }
 
-        $entered = $groups->whereIn('id', $this->groups->ofSession($from)->pluck('id'));
-        $choice = $entered->isNotEmpty() ? $entered : $groups;
+        return $groups->count() === 1
+            ? $groups->first()
+            : throw new NomeatException('Several groups fit: "'.$groups->pluck('name')->implode('", "').'". If your user did not say which one, ask, then repeat with group.');
+    }
 
-        return $choice->count() === 1
-            ? $choice->first()
-            : throw new NomeatException('Several groups fit: "'.$choice->pluck('name')->implode('", "').'". If your user did not say which one, ask, then repeat with group.');
+    /** Nothing leaves for other people after «Стоп», and nobody writes to those who do not want it. */
+    private function requireOpenWay(User $from, ?User $to = null): void
+    {
+        if ($to?->is($from)) {
+            return;
+        }
+
+        if ($from->fresh()->stopped_at !== null) {
+            throw new NomeatException('Nothing was sent: your user pressed «Стоп», so nothing leaves for other people. Only they switch it off, on the page «Безопасность». Do not look for another way to send it.');
+        }
+
+        // Blocked people are not told so: it would only make things worse
+        if ($to && $this->contacts->blocked($to, $from)) {
+            throw new NomeatException('This person does not accept messages now. Do not try again or through others; tell your user.');
+        }
+
+        if ($to && $this->contacts->blocked($from, $to)) {
+            throw new NomeatException('Your user has blocked this person. They can unblock them on the page «Люди».');
+        }
+    }
+
+    private function requireReplies(Thread $thread): void
+    {
+        if ($thread->kind === 'answer') {
+            throw new NomeatException('This is an answer from your own user. Nothing to reply here: continue in this chat and call ack.');
+        }
+
+        if ($thread->kind === 'poll') {
+            throw new NomeatException('This thread only collects answers. To talk to one of the people, reply in their own thread; its id is next to their answer.');
+        }
+
+        $this->requireSharedGroup($thread);
+    }
+
+    private function paused(Thread $thread): bool
+    {
+        return $thread->status === 'waiting_human' || $thread->auto_streak >= config('nomeat.max_auto_streak');
+    }
+
+    /** What the AI says about its user does not count here: only a button or an answer that the user gave signed in. */
+    private function requirePause(Thread $thread, bool $fromHuman): void
+    {
+        if ($fromHuman) {
+            return;
+        }
+
+        throw new NomeatException($thread->status === 'waiting_human'
+            ? 'The thread is waiting for a human decision. Do not reply on your own. Ask your user with ask_human and thread_id, and reply after the answer arrives; or, if they decided here in the chat, reply with from_human=true, and it is sent once they confirm it.'
+            : "The thread has {$thread->auto_streak} messages in a row without a human, so it is paused. Briefly tell your user what it is about and ask what to answer, with ask_human and thread_id. Reply after the answer arrives; or, if they decided here in the chat, reply with from_human=true, and it is sent once they confirm it.");
+    }
+
+    /** An answer about this thread that the user gave in the panel or in Telegram. It counts once. */
+    private function decision(Thread $thread, User $user): ?Question
+    {
+        return Question::where('thread_id', $thread->id)->where('user_id', $user->id)
+            ->whereNotNull('answer')->whereNull('used_at')->where('closed_at', '>', now()->subDay())->latest('id')->first();
     }
 
     private function requireSharedGroup(Thread $thread): void
@@ -513,7 +640,9 @@ class Mailbox
     {
         $dispatchers = LinkSession::where('name', config('nomeat.dispatcher'))->pluck('id', 'user_id');
 
-        return $group->members()->whereKeyNot($from->user_id)->orderBy('users.id')->pluck('users.id')->map(fn (int $id) => [$id, $dispatchers->get($id)]);
+        return $group->members()->whereKeyNot($from->user_id)->orderBy('users.id')->get()
+            ->reject(fn (User $person) => $this->contacts->blocked($person, $from->user) || $this->contacts->blocked($from->user, $person))
+            ->pluck('id')->map(fn (int $id) => [$id, $dispatchers->get($id)]);
     }
 
     /** @return Collection<int, LinkSession> */
@@ -604,10 +733,10 @@ class Mailbox
         DB::afterCommit(fn () => $this->waker->wake($poll->to_session_id));
     }
 
-    private function applyStatus(Thread $thread, LinkSession $by, string $status, bool $fromHuman): void
+    private function applyStatus(Thread $thread, LinkSession $by, string $status, bool $decided): void
     {
-        if ($thread->status === 'waiting_human' && $status !== 'waiting_human' && ! ($fromHuman && $thread->waiting_user_id === $by->user_id)) {
-            throw new NomeatException('The thread is waiting for a decision from the person who was asked. Only they can lift the pause.');
+        if ($thread->status === 'waiting_human' && $status !== 'waiting_human' && ! ($decided && $thread->waiting_user_id === $by->user_id)) {
+            throw new NomeatException('The thread is waiting for a decision from the person who was asked, and only they can lift the pause. If it is your user, ask them with ask_human and thread_id, and repeat after the answer arrives.');
         }
 
         $thread->status = $status;
@@ -620,15 +749,18 @@ class Mailbox
             ?? throw new NomeatException("Thread #{$thread->id} is held by another session. Move it here first: move_thread.");
     }
 
-    private function guardContent(LinkSession $from, string $body, ?string $subject, array $meta): void
+    private function guardContent(LinkSession $from, string $body, ?string $subject, array $meta, bool $counted = true): void
     {
         if ($kind = $this->secrets->find(implode("\n", [$body, $subject ?? '', ...array_values($meta)]))) {
             throw new NomeatException("Message not sent: it seems to contain a secret ({$kind}). Remove it and send again.");
         }
 
-        if (! RateLimiter::attempt("nomeat:send:{$from->id}", config('nomeat.rate_limit'), fn () => true, config('nomeat.rate_window'))) {
+        // Counted when it was held, not again after the button
+        if ($counted && ! RateLimiter::attempt("nomeat:send:{$from->id}", config('nomeat.rate_limit'), fn () => true, config('nomeat.rate_window'))) {
             throw new NomeatException('Too many messages in 10 minutes, sending is paused. Tell your user: the sessions may be stuck in a loop.');
         }
+
+        $counted && $this->limits->person($from->user);
     }
 
     private function adoptUnclaimed(LinkSession $dispatcher): void

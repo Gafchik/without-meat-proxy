@@ -5,8 +5,8 @@ import { computed, ref } from 'vue'
 import Field from '../Components/Field.vue'
 import Modal from '../Components/Modal.vue'
 
-defineProps({ keys: Array, idle_days: Number, second_factor: Boolean, codes_left: Number, events: Array })
-usePoll(15000, { only: ['keys', 'events'] })
+defineProps({ stopped: Boolean, hidden: Boolean, my_groups: Array, keys: Array, idle_days: Number, second_factor: Boolean, codes_left: Number, events: Array })
+usePoll(15000, { only: ['keys', 'events', 'stopped'] })
 const options = { preserveScroll: true }
 
 const question = ref(null)
@@ -28,6 +28,7 @@ const steps = {
   signOut: { title: 'Выйти везде', text: 'Вход в панель закончится на всех устройствах, кроме этого. Чаты продолжат работать: их отключает отзыв ключей.', button: 'Выйти везде', method: 'post', url: '/security/sign-out' },
   codes: { title: 'Новые запасные коды', text: 'Старые коды перестанут работать.', button: 'Создать', method: 'post', url: '/security/codes' },
   secondOn: { title: 'Включить вторую проверку', text: 'Кроме пароля понадобится код из приложения на телефоне, например Google Authenticator или 1Password.', button: 'Дальше', method: 'post', url: '/security/second-factor' },
+  account: { title: 'Удалить аккаунт насовсем?', text: '', button: 'Удалить насовсем', method: 'delete', url: '/security/account' },
   secondOff: { title: 'Выключить вторую проверку?', text: 'Для входа снова хватит одного пароля.', button: 'Выключить', method: 'delete', url: '/security/second-factor' },
 }
 const current = computed(() => steps[step.value])
@@ -50,6 +51,15 @@ const enable = () => code.put('/security/second-factor', { ...options, onSuccess
 <template>
   <Head title="Безопасность" />
   <h1 class="mb-6 text-2xl font-semibold">Безопасность</h1>
+
+  <section class="card mb-10 flex flex-wrap items-center gap-4 p-5" :class="stopped ? 'border-red-600' : ''">
+    <div class="min-w-0 flex-1 basis-64">
+      <h2 class="font-medium">{{ stopped ? 'Всё остановлено' : 'Что-то пошло не так?' }}</h2>
+      <p class="muted mt-1">{{ stopped ? 'Твои чаты ничего не отправляют другим, а старые ссылки на твои файлы не работают.' : '«Стоп» сразу запретит твоим чатам отправлять что-либо другим и закроет ссылки на твои файлы. Снять его можешь только ты и только здесь или в Telegram.' }}</p>
+    </div>
+    <button v-if="stopped" type="button" class="btn btn-plain" @click="router.delete('/security/stop', options)">Снять «Стоп»</button>
+    <button v-else type="button" class="btn btn-stop" @click="router.post('/security/stop', {}, options)">Стоп</button>
+  </section>
 
   <section class="mb-10">
     <div class="mb-1 flex flex-wrap items-center justify-between gap-3">
@@ -94,6 +104,26 @@ const enable = () => code.put('/security/second-factor', { ...options, onSuccess
     </ul>
   </section>
 
+  <section class="mb-10">
+    <h2 class="mb-4 text-lg font-semibold">Личное</h2>
+    <ul class="card divide-y divide-zinc-200 dark:divide-zinc-800">
+      <li class="p-5">
+        <label class="flex items-start gap-3">
+          <input type="checkbox" class="mt-1 accent-green-700" :checked="hidden" @change="router.put('/security/presence', { hide: $event.target.checked }, options)">
+          <span><span class="font-medium">Не показывать другим, когда я в сети</span><span class="muted block">Люди в твоих группах не увидят ни «в сети», ни когда чат был последний раз.</span></span>
+        </label>
+      </li>
+      <li class="flex flex-wrap items-center gap-3 p-5">
+        <div class="min-w-0 flex-1 basis-64">
+          <p class="font-medium">Удалить аккаунт</p>
+          <p class="muted">Сотрутся чаты, ключи, файлы и тексты твоих сообщений, даже у тех, кому ты писал. Вернуть нельзя.</p>
+        </div>
+        <button type="button" class="btn btn-danger" @click="open('account')">Удалить</button>
+      </li>
+    </ul>
+    <p class="muted mt-3">Кто держит этот сервер, технически может прочитать переписку и файлы: сквозного шифрования здесь нет.</p>
+  </section>
+
   <section>
     <h2 class="mb-1 text-lg font-semibold">Журнал</h2>
     <p class="muted mb-4">Что происходило с аккаунтом. Видишь только ты, текстов сообщений здесь нет.</p>
@@ -115,7 +145,8 @@ const enable = () => code.put('/security/second-factor', { ...options, onSuccess
 
   <Modal :model-value="!!step" :title="current?.title ?? ''" @update:model-value="step = null">
     <form class="space-y-4" @submit.prevent="submit">
-      <p class="text-sm">{{ current.text }}</p>
+      <p v-if="step === 'account'" class="text-sm">Сотрутся твои чаты, ключи, файлы и тексты сообщений.{{ my_groups.length ? ` Вместе с аккаунтом исчезнут созданные тобой группы: ${my_groups.join(', ')}.` : '' }} Вернуть нельзя.</p>
+      <p v-else class="text-sm">{{ current.text }}</p>
       <Field v-model="form.current_password" label="Твой пароль сейчас" type="password" autocomplete="current-password" autofocus required :error="form.errors.current_password" />
       <template v-if="step === 'password'">
         <Field v-model="form.password" label="Новый пароль" type="password" autocomplete="new-password" required hint="Минимум 10 символов." :error="form.errors.password" />

@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Models\Outgoing;
 use App\Models\Thread;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -16,6 +17,8 @@ class Reply extends NomeatTool
 {
     protected bool $sends = true;
 
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([
@@ -28,6 +31,10 @@ class Reply extends NomeatTool
         ]);
 
         $message = $this->mailbox->reply($this->session($request), $data['thread_id'], $data['text'], $this->codeRefs($request), $data['status'] ?? null, $data['from_human'] ?? false, $data['files'] ?? []);
+
+        if ($message instanceof Outgoing) {
+            return $this->held($message);
+        }
 
         return ['thread_id' => $message->thread_id, 'message_id' => $message->id, 'status' => $this->delivery($message)];
     }

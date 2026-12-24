@@ -6,8 +6,8 @@ import Field from '../Components/Field.vue'
 import MeatCounter from '../Components/MeatCounter.vue'
 import Modal from '../Components/Modal.vue'
 
-const props = defineProps({ group: Object, members: Array, work: Array, notes: Array, meat: Object })
-usePoll(5000, { only: ['members', 'work', 'notes', 'meat'] })
+const props = defineProps({ group: Object, members: Array, work: Array, notes: Array, meat: Object, banned: Array })
+usePoll(5000, { only: ['members', 'work', 'notes', 'meat', 'banned'] })
 
 const note = useForm({ text: '' })
 const addNote = () => note.post(`/groups/${props.group.id}/notes`, { preserveScroll: true, onSuccess: () => note.reset() })
@@ -23,13 +23,16 @@ const saveSignature = () => signature.put(`/groups/${props.group.id}/signature`,
 
 const invite = () => router.post(`/groups/${props.group.id}/invites`, {}, { preserveScroll: true })
 const allowInviting = member => router.put(`/groups/${props.group.id}/members/${member.id}/inviting`, { allow: !member.can_invite }, { preserveScroll: true })
-const connect = () => router.post(`/groups/${props.group.id}/connect`, {}, { preserveScroll: true })
+const connecting = ref(false)
+const connect = only => router.post(`/groups/${props.group.id}/connect`, { only }, { preserveScroll: true, onSuccess: () => (connecting.value = false) })
+const keep = days => router.put(`/groups/${props.group.id}/retention`, { keep_days: days || null }, { preserveScroll: true })
 
 const url = computed(() => `/groups/${props.group.id}`)
 const editing = ref(false)
 const deleting = ref(false)
 const opening = ref(false)
 const removing = ref(null)
+const ban = ref(false)
 const afterRemoval = ref(false)
 const form = useForm({ password: '', listed: props.group.listed })
 
@@ -44,11 +47,12 @@ const save = () => form.put(url.value, { preserveScroll: true, onSuccess: () => 
 const toggleListed = listed => router.put(`${url.value}/visibility`, { listed }, { preserveScroll: true })
 const makeOpen = () => router.put(url.value, { password: null, listed: true }, { preserveScroll: true, onSuccess: () => (opening.value = false) })
 const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, {
+  data: { ban: ban.value },
   preserveScroll: true,
   onSuccess: () => {
     removing.value = null
     // Whoever knows the password could walk right back in
-    if (props.group.has_password) {
+    if (props.group.has_password && !ban.value) {
       edit()
       afterRemoval.value = true
     }
@@ -64,7 +68,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <span class="tag">{{ group.has_password ? 'с паролем' : 'открытая' }}</span>
     <span v-if="!group.listed" class="tag">скрытая</span>
     <div class="ml-auto flex flex-wrap gap-2">
-      <button type="button" class="btn btn-main" @click="connect">Подключить мой чат</button>
+      <button type="button" class="btn btn-main" @click="connecting = true">Подключить мой чат</button>
       <button v-if="group.can_invite" type="button" class="btn btn-plain" @click="invite">Пригласить</button>
     </div>
   </div>
@@ -79,7 +83,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
         <button v-if="member.is_me" type="button" class="btn btn-plain ml-auto -my-2" @click="sign(member)">Моя подпись</button>
         <div v-if="group.is_mine && !member.is_owner" class="ml-auto -my-2 flex flex-wrap gap-2">
           <button type="button" class="btn btn-plain" @click="allowInviting(member)">{{ member.can_invite ? 'Запретить приглашать' : 'Разрешить приглашать' }}</button>
-          <button type="button" class="btn btn-danger" @click="removing = member">Убрать</button>
+          <button type="button" class="btn btn-danger" @click="removing = member; ban = false">Убрать</button>
         </div>
       </div>
       <ul v-if="member.sessions.length" class="mt-3 space-y-2">
@@ -88,7 +92,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
           <span class="shrink-0 font-medium">{{ session.name }}</span>
           <span v-if="session.model" class="muted min-w-0 truncate" :title="session.model">{{ session.model }}</span>
           <span class="muted min-w-0 flex-1 truncate" :title="session.about">{{ session.about }}</span>
-          <span class="muted shrink-0">{{ session.online ? 'в сети' : session.last_seen ?? 'не в сети' }}</span>
+          <span class="muted shrink-0">{{ session.hidden ? '' : session.online ? 'в сети' : session.last_seen ?? 'не в сети' }}</span>
         </li>
       </ul>
       <p v-else class="muted mt-2">Сессий в этой группе нет</p>
@@ -110,10 +114,11 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
 
   <section class="mt-8">
     <h2 class="mb-2 font-medium">Память группы</h2>
-    <p class="muted mb-3">Договорённости, которые Клод каждого участника получает при подключении.</p>
+    <p class="muted mb-3">Договорённости, которые Клод каждого участника получает при подключении. {{ group.is_mine ? 'Заметки других попадают туда, только когда ты их одобришь.' : 'Твоя заметка попадёт туда, когда её одобрит создатель группы.' }}</p>
     <ul v-if="notes.length" class="card mb-3 divide-y divide-zinc-200 dark:divide-zinc-800">
       <li v-for="item in notes" :key="item.id" class="flex items-start gap-3 p-4 text-sm">
-        <span class="min-w-0 flex-1 break-words">{{ item.text }} <span v-if="item.by" class="muted">({{ item.by }})</span></span>
+        <span class="min-w-0 flex-1 break-words">{{ item.text }} <span v-if="item.by" class="muted">({{ item.by }})</span> <span v-if="item.waiting" class="tag">{{ group.is_mine ? 'ждёт твоего решения' : 'ждёт создателя группы' }}</span></span>
+        <button v-if="item.waiting && group.is_mine" type="button" class="btn btn-plain -my-1.5" @click="router.put(`/notes/${item.id}/approve`, {}, { preserveScroll: true })">Одобрить</button>
         <button v-if="item.can_remove" type="button" class="btn btn-danger -my-1.5" :aria-label="`Забыть: ${item.text}`" @click="router.delete(`/notes/${item.id}`, { preserveScroll: true })">Забыть</button>
       </li>
     </ul>
@@ -128,12 +133,44 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
     <div class="flex flex-wrap gap-2">
       <button type="button" class="btn btn-plain" @click="edit">{{ group.has_password ? 'Сменить пароль' : 'Поставить пароль' }}</button>
       <button v-if="group.has_password" type="button" class="btn btn-plain" @click="toggleListed(!group.listed)">{{ group.listed ? 'Скрыть из списка' : 'Показывать в списке' }}</button>
-      <button v-if="group.has_password" type="button" class="btn btn-plain" @click="opening = true">Убрать пароль</button>
+      <button v-if="group.has_password && $page.props.open_groups" type="button" class="btn btn-plain" @click="opening = true">Убрать пароль</button>
       <button type="button" class="btn btn-danger" @click="deleting = true">Удалить группу</button>
+    </div>
+    <label class="mt-5 flex flex-wrap items-center gap-2 text-sm">
+      Хранить переписку
+      <select class="input w-auto" :value="group.keep_days ?? 0" @change="keep(Number($event.target.value))">
+        <option :value="0">всегда</option>
+        <option :value="7">7 дней</option>
+        <option :value="30">30 дней</option>
+        <option :value="90">90 дней</option>
+        <option :value="365">год</option>
+      </select>
+      <span class="muted">Потом тексты и файлы стираются насовсем.</span>
+    </label>
+    <div v-if="banned.length" class="mt-5">
+      <h3 class="mb-2 text-sm font-medium">Кому вход закрыт</h3>
+      <ul class="flex flex-wrap gap-2">
+        <li v-for="person in banned" :key="person.id" class="flex items-center gap-2 text-sm">
+          {{ person.handle }} <button type="button" class="underline" :aria-label="`Снова пускать: ${person.handle}`" @click="router.delete(`${url}/bans/${person.id}`, { preserveScroll: true })">снова пускать</button>
+        </li>
+      </ul>
     </div>
   </section>
 
   <button v-else type="button" class="btn btn-danger mt-8" @click="leaving = true">Выйти из группы</button>
+
+  <Modal v-model="connecting" title="Подключить чат">
+    <div class="space-y-4 text-sm">
+      <div>
+        <button type="button" class="btn btn-main" @click="connect(false)">Мой компьютер</button>
+        <p class="muted mt-1">Чаты с него смогут работать во всех твоих группах, но каждый только в своей.</p>
+      </div>
+      <div>
+        <button type="button" class="btn btn-plain" @click="connect(true)">Только эта группа</button>
+        <p class="muted mt-1">Для чужого, рабочего или общего компьютера: про другие твои группы он не узнает ничего.</p>
+      </div>
+    </div>
+  </Modal>
 
   <Modal v-model="leaving" title="Выйти из группы?">
     <p class="text-sm">Все твои чаты перестанут видеть людей из «{{ group.name }}», а они тебя. Старая переписка останется.</p>
@@ -167,6 +204,7 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
 
   <Modal :model-value="!!removing" title="Убрать из группы?" @update:model-value="removing = null">
     <p class="text-sm"><b>{{ removing.name }}</b> и группа «{{ group.name }}» больше не увидят друг друга. Старая переписка останется, но писать в неё будет нельзя.</p>
+    <label class="mt-4 flex items-start gap-2 text-sm"><input v-model="ban" type="checkbox" class="mt-1 accent-green-700"> <span>Не пускать обратно, даже с паролем или по ссылке</span></label>
     <div class="mt-5 flex gap-2">
       <button type="button" class="btn btn-main" @click="remove">Убрать</button>
       <button type="button" class="btn btn-plain" @click="removing = null">Отмена</button>

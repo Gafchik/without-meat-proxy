@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Models\Outgoing;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Validation\Rule;
@@ -14,6 +15,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 class AskEveryone extends NomeatTool
 {
     protected bool $sends = true;
+
+    protected bool $limited = true;
 
     protected function run(Request $request, User $user): array
     {
@@ -38,6 +41,10 @@ class AskEveryone extends NomeatTool
             $data['from_human'] ?? false,
             $data['group'] ?? null,
         );
+
+        if ($poll instanceof Outgoing) {
+            return $this->held($poll);
+        }
 
         return [
             'thread_id' => $poll->id,

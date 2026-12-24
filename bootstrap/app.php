@@ -2,11 +2,14 @@
 
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\Harden;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -29,9 +32,17 @@ return Application::configure(basePath: dirname(__DIR__))
         // Changing a password signs the person out everywhere else
         $middleware->authenticateSessions();
         $middleware->web(append: [HandleInertiaRequests::class]);
+        $middleware->append(Harden::class);
         $middleware->alias(['admin' => EnsureAdmin::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // The error of a query carries its values: texts of messages, names, hashes. None of it belongs in a log
+        $exceptions->report(function (QueryException $e): bool {
+            Log::error('Database error '.$e->getCode().' in: '.$e->getSql(), ['at' => $e->getFile().':'.$e->getLine(), 'driver' => (string) ($e->errorInfo[1] ?? '')]);
+
+            return false;
+        });
+        $exceptions->dontFlash(['password', 'password_confirmation', 'current_password', 'code', 'answer', 'text']);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('mcp') || $request->expectsJson(),
         );

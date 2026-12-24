@@ -13,6 +13,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Hands a thread, with its history, to another session of the same user. That session receives the message on its own; there is no need to retell it. A thread from a group can only go to a session that is in that group.')]
 class MoveThread extends NomeatTool
 {
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([

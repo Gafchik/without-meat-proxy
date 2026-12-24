@@ -24,7 +24,12 @@ class Repeats
 
         // The repeat may arrive while the first call is still being saved
         return Cache::lock("{$key}:lock", 30)->block(10, function () use ($key, $send) {
-            if ($first = Cache::get($key)) {
+            // Still waits for the button: that is what the answer has to say
+            if (isset(($first = Cache::get($key))['request_id'])) {
+                return $first;
+            }
+
+            if ($first) {
                 // Who is online may have changed since
                 unset($first['status']);
 

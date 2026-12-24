@@ -24,6 +24,12 @@ const ask = (title, text, button, run) => (question.value = { title, text, butto
 const confirm = () => { const { run } = question.value; question.value = null; run() }
 const options = { preserveScroll: true }
 
+const levels = { new: 'Новый: всё ждёт моего решения', known: 'Знакомый: текст сразу, файлы ждут', own: 'Свой: ждёт только странное' }
+const trust = (person, level) => router.put(`/people/${person.id}/trust`, { level }, options)
+const block = person => person.blocked
+  ? router.put(`/people/${person.id}/block`, { block: false }, options)
+  : ask('Заблокировать?', `Вы с ${person.handle} больше не сможете писать друг другу. Почему не доходит, этот человек не узнает.`, 'Заблокировать', () => router.put(`/people/${person.id}/block`, { block: true }, options))
+
 const command = person => person.is_me || !person.connected
   ? router.post(`/people/${person.id}/command`, {}, options)
   : ask('Выдать новую ссылку?', `Старый ключ (${person.handle}) перестанет работать, и nomeat придётся подключить заново.`, 'Выдать', () => router.post(`/people/${person.id}/command`, {}, options))
@@ -38,7 +44,7 @@ const disconnect = person => ask('Отменить доступ?', `Ссылка
     <h1 class="text-2xl font-semibold">Люди</h1>
     <button type="button" class="btn btn-main" @click="adding = true">Добавить человека</button>
   </div>
-  <p class="muted mb-6">Здесь те, с кем у тебя есть общая группа, и те, кого ты добавил, пока они не зашли. Как только человек зашёл, его аккаунт принадлежит только ему.</p>
+  <p class="muted mb-6">Здесь те, с кем у тебя есть общая группа, и те, кого ты добавил, пока они не зашли. Как только человек зашёл, его аккаунт принадлежит только ему. У каждого выбери, что твои чаты могут отправлять ему без твоего решения.</p>
 
   <ul class="card divide-y divide-zinc-200 dark:divide-zinc-800">
     <li v-for="person in people" :key="person.id" class="p-5">
@@ -48,8 +54,15 @@ const disconnect = person => ask('Отменить доступ?', `Ссылка
         <span v-if="person.is_me" class="tag">это ты</span>
         <span v-if="person.is_admin" class="tag">админ</span>
         <span v-if="person.connected === false" class="tag">не подключён</span>
+        <span v-if="person.blocked" class="tag">заблокирован</span>
       </div>
       <p class="muted mt-1">{{ person.groups.length ? `Общие группы: ${person.groups.join(', ')}` : 'Общих групп нет' }}</p>
+      <div v-if="!person.is_me" class="mt-3 flex flex-wrap items-center gap-2">
+        <select class="input w-auto max-w-full text-sm" :value="person.trust" :aria-label="`Что можно отправлять: ${person.handle}`" @change="trust(person, $event.target.value)">
+          <option v-for="(label, level) in levels" :key="level" :value="level">{{ label }}</option>
+        </select>
+        <button type="button" class="btn btn-danger" @click="block(person)">{{ person.blocked ? 'Разблокировать' : 'Заблокировать' }}</button>
+      </div>
       <div v-if="person.is_me || person.is_mine" class="mt-3 flex flex-wrap gap-2">
         <button type="button" class="btn btn-plain" @click="command(person)">Ссылка для подключения</button>
         <button v-if="person.is_me" type="button" class="btn btn-plain" @click="rename(person)">Изменить имя</button>

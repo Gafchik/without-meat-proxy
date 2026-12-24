@@ -5,6 +5,7 @@ namespace App\Mcp\Tools;
 use App\Models\Group;
 use App\Models\User;
 use App\Nomeat\Groups;
+use App\Nomeat\Limits;
 use App\Nomeat\NomeatException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -12,14 +13,14 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('create_group')]
-#[Description('Creates a group; your user becomes its creator and member. Call it only when your user asks. If they did not mention a password, ask whether they want one: without it anyone on this server can join.')]
+#[Description('Creates a group; your user becomes its creator and member. Call it only when your user asks. If they did not mention a password, ask for one or offer to make it up: without it anyone on this server could join, and most servers do not allow that.')]
 class CreateGroup extends AdminTool
 {
     protected function manage(Request $request, User $user): array
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:40'],
-            'password' => ['nullable', 'string', 'min:4', 'max:200'],
+            'password' => ['nullable', 'string', 'min:'.config('nomeat.min_group_password'), 'max:200'],
             'hidden' => ['nullable', 'boolean'],
         ]);
         $name = mb_strtolower(trim($data['name']));
@@ -27,6 +28,8 @@ class CreateGroup extends AdminTool
         if (preg_match(Groups::NAME, $name) !== 1) {
             throw new NomeatException('Group name: up to 40 characters; letters, digits, space, dot, hyphen or underscore.');
         }
+
+        app(Limits::class)->naming($user);
 
         if (Group::where('name', $name)->exists()) {
             throw new NomeatException("The name \"{$name}\" cannot be used. Ask your user for another one.");
@@ -50,7 +53,7 @@ class CreateGroup extends AdminTool
     {
         return [
             'name' => $schema->string()->description('Name, up to 40 characters.')->required(),
-            'password' => $schema->string()->description('Join code, 4 characters or more, as your user gave it. It is said in chats, so it must not be a password used elsewhere.'),
+            'password' => $schema->string()->description('Join code, 12 characters or more, as your user gave it. If they want you to make one up, use several random words and numbers. It is said in chats, so it must not be a password used elsewhere.'),
             'hidden' => $schema->boolean()->description('true: only members know the group exists. Needs a password. By default everyone on this server sees its name.'),
         ];
     }

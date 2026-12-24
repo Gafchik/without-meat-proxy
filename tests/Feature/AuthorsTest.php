@@ -64,7 +64,7 @@ class AuthorsTest extends TestCase
 
         $this->assertStringContainsString("\nWritten by: Максим @макс (GPT Astra 6.3), as", Frame::message($message));
         NomeatServer::actingAs($this->zhenya)->tool(Inbox::class, ['session' => 'api'])->assertSee('Максим @макс (GPT Astra 6.3)');
-        NomeatServer::actingAs($this->zhenya)->tool(ListPeers::class)->assertSee(['GPT Astra 6.3', 'Claude Opus 5.5']);
+        NomeatServer::actingAs($this->zhenya)->tool(ListPeers::class, ['session' => 'api'])->assertSee(['GPT Astra 6.3', 'Claude Opus 5.5']);
 
         $this->maxim->groups()->updateExistingPivot($message->thread->group_id, ['signature' => 'Макс, бэкенд']);
         $this->assertStringContainsString('Written by: Макс, бэкенд @макс (GPT Astra 6.3)', Frame::message($message->fresh()));

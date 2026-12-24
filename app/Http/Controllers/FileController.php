@@ -17,17 +17,21 @@ class FileController
     public function upload(Request $request, Attachment $attachment): Response
     {
         try {
-            $secret = $this->files->store($attachment, $request->getContent(true));
+            $this->files->store($attachment, $request->getContent(true));
         } catch (NomeatException $e) {
             return $this->text($e->getMessage(), 422);
         }
 
-        return $this->text("Uploaded. Now pass files=[\"{$attachment->id}\"] to send_message or reply."
-            .($secret ? " Warning: the file seems to contain a secret ({$secret}). Do not send it until you have asked your user." : ''));
+        return $this->text("Uploaded. Now pass files=[\"{$attachment->id}\"] to send_message or reply.");
     }
 
-    public function download(Attachment $attachment): Response|StreamedResponse
+    public function download(Request $request, Attachment $attachment): Response|StreamedResponse
     {
+        // The signature covers both numbers, so nobody can change them
+        if (! $this->files->linkWorks($attachment, $request->integer('for'), $request->integer('epoch', -1))) {
+            return $this->text('This link does not work any more. read_thread gives a fresh one, if the file is still available.', 410);
+        }
+
         if ($attachment->purged_at || ! $this->files->disk()->exists($attachment->path())) {
             return $this->text('The file is gone.', 410);
         }

@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Models\User;
 use App\Nomeat\Groups;
+use App\Nomeat\Limits;
 use App\Nomeat\NomeatException;
 use App\Nomeat\People;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -25,6 +26,7 @@ class AddPerson extends AdminTool
         ]);
         $handle = mb_strtolower(trim($data['handle'], " @\t\n"));
 
+        app(Limits::class)->naming($user);
         $people = app(People::class);
 
         match ($people->handleProblem($handle)) {

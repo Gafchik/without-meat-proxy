@@ -183,12 +183,15 @@ class InviteTest extends TestCase
 
         $allow($this->zhenya, 'Олег', true, ['confirm' => true])->assertOk();
         $this->tool($oleg, InviteToGroup::class, ['group' => 'mobius'])->assertOk()->assertSee('/connect/');
-        $this->tool($oleg, ListGroups::class, [])->assertSee('"your_user_may_invite":true')->assertDontSee('allowed_to_invite');
-        $this->tool($this->zhenya, ListGroups::class, [])->assertSee('"allowed_to_invite":["олег"]');
+        foreach ([$oleg, $this->zhenya] as $person) {
+            $this->mobius->sessions()->attach($person->linkSessions()->create(['name' => 'чат', 'key_hash' => 'x']));
+        }
+        $this->tool($oleg, ListGroups::class, ['session' => 'чат'])->assertSee('"your_user_may_invite":true')->assertDontSee('allowed_to_invite');
+        $this->tool($this->zhenya, ListGroups::class, ['session' => 'чат'])->assertSee('"allowed_to_invite":["олег"]');
 
         // Nothing but inviting
         $this->tool($oleg, RemoveFromGroup::class, ['group' => 'mobius', 'handle' => 'женя', 'confirm' => true])->assertHasErrors();
-        $this->tool($oleg, UpdateGroup::class, ['group' => 'mobius', 'password' => '2222'])->assertHasErrors();
+        $this->tool($oleg, UpdateGroup::class, ['group' => 'mobius', 'password' => 'другой-пароль-2'])->assertHasErrors();
         $this->actingAs($oleg)->delete("/groups/{$this->mobius->id}")->assertNotFound();
 
         auth()->forgetGuards();

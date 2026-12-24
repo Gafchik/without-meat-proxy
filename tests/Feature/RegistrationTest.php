@@ -57,7 +57,7 @@ class RegistrationTest extends TestCase
         $this->post('/groups/join', ['name' => 'open'])->assertSessionHasNoErrors();
         $this->post('/groups/join', ['name' => 'closed', 'password' => 'мимо'])->assertSessionHasErrors('password');
         $this->post('/groups/join', ['name' => 'Closed', 'password' => '1111'])->assertRedirect("/groups/{$this->closed->id}");
-        $this->post('/groups', ['name' => 'своя', 'password' => '3333'])->assertSessionHasNoErrors();
+        $this->post('/groups', ['name' => 'своя', 'password' => 'пароль-номер-3'])->assertSessionHasNoErrors();
         $this->assertEqualsCanonicalizing(['open', 'closed', 'своя'], $vlad->groups()->pluck('name')->all());
 
         $this->post("/groups/{$this->closed->id}/leave")->assertRedirect('/groups');
@@ -95,7 +95,7 @@ class RegistrationTest extends TestCase
 
     public function test_many_accounts_do_not_help_to_guess_a_group_password(): void
     {
-        config(['nomeat.join_attempts_group' => 3]);
+        config(['nomeat.join_attempts_network' => 3]);
 
         foreach (range(1, 4) as $i) {
             try {

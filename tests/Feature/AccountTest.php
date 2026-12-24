@@ -241,12 +241,12 @@ class AccountTest extends TestCase
         [$first, $second] = Key::orderBy('id')->get()->all();
         $this->assertSame([$first->id, 'Лаптоп admin', '127.0.0.1'], [$api->token_id, $first->name, $first->ip]);
 
-        $this->tool($this->boss, SecurityOverview::class)->assertOk()->assertSee('Лаптоп admin')->assertSee('key_created');
+        $this->tool($this->boss, SecurityOverview::class, ['session' => 'api'])->assertOk()->assertSee('Лаптоп admin')->assertSee('key_created');
         $this->tool($this->boss, RevokeKey::class, ['key_id' => $first->id])->assertSee('Nothing has been done');
         $this->tool($this->person('eva'), RevokeKey::class, ['key_id' => $first->id, 'confirm' => true])->assertHasErrors();
         $this->tool($this->boss, RevokeKey::class, ['key_id' => $first->id, 'confirm' => true])->assertOk();
 
-        $this->withKey($laptop, 'list_groups')->assertUnauthorized();
+        $this->withKey($laptop, 'list_groups', ['session' => 'api'])->assertUnauthorized();
         $this->withKey($home, 'send_message', ['session' => 'home', 'to' => 'api', 'text' => 'после отзыва'])->assertOk();
 
         // The socket that is already open closes instead of delivering

@@ -13,6 +13,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Takes back the announcement made with claim_work. Call it when the work is finished, merged or dropped. Announcements also expire on their own.')]
 class ReleaseWork extends NomeatTool
 {
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate(['repo' => ['nullable', 'string', 'max:200']]);

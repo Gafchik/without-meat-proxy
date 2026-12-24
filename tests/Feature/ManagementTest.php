@@ -62,7 +62,7 @@ class ManagementTest extends TestCase
     public function test_tools_are_only_for_those_who_may_use_the_panel(): void
     {
         foreach ([
-            [CreateGroup::class, ['name' => 'x']], [UpdateGroup::class, ['group' => 'mobius', 'password' => '2222']],
+            [CreateGroup::class, ['name' => 'x']], [UpdateGroup::class, ['group' => 'mobius', 'password' => 'пароль-номер-2']],
             [DeleteGroup::class, ['group' => 'mobius', 'confirm' => true]],
             [ListPeople::class, []], [AddPerson::class, ['handle' => 'олег']], [ConnectLink::class, ['handle' => 'влад', 'confirm' => true]],
             [PanelAccessTool::class, ['handle' => 'женя', 'allow' => true, 'confirm' => true]], [DisconnectPerson::class, ['handle' => 'женя', 'confirm' => true]],
@@ -78,10 +78,10 @@ class ManagementTest extends TestCase
         $this->zhenya->update(['is_admin' => false]);
         $kick = fn (User $by, string $handle, array $extra = []) => $this->tool($by, RemoveFromGroup::class, ['group' => 'mobius', 'handle' => $handle, ...$extra]);
 
-        $this->tool($this->zhenya, ListGroups::class)->assertSee('"created_by_your_user":true');
-        $this->tool($this->vlad, ListGroups::class)->assertSee('"created_by_your_user":false');
         $this->tool($this->zhenya, Connect::class, ['name' => 'api'])->assertSee('"groups_your_user_created":["mobius"]');
         $this->tool($this->vlad, Connect::class, ['name' => 'ревью'])->assertSee('"groups_your_user_created":[]');
+        $this->tool($this->zhenya, ListGroups::class, ['session' => 'api'])->assertSee('"created_by_your_user":true');
+        $this->tool($this->vlad, ListGroups::class, ['session' => 'ревью'])->assertSee('"created_by_your_user":false');
 
         $kick($this->vlad, 'женя', ['confirm' => true])->assertHasErrors()->assertSee('Only the creator');
         $kick($this->zhenya, 'влад')->assertOk()->assertSee('Nothing has been done yet');
@@ -96,7 +96,7 @@ class ManagementTest extends TestCase
         $oleg = User::factory()->create(['handle' => 'олег']);
 
         foreach ([
-            [UpdateGroup::class, ['group' => 'mobius', 'password' => '2222']], [DeleteGroup::class, ['group' => 'mobius', 'confirm' => true]],
+            [UpdateGroup::class, ['group' => 'mobius', 'password' => 'пароль-номер-2']], [DeleteGroup::class, ['group' => 'mobius', 'confirm' => true]],
             [RemoveFromGroup::class, ['group' => 'mobius', 'handle' => 'женя', 'confirm' => true]], [AddPerson::class, ['handle' => 'новый', 'groups' => ['mobius']]],
         ] as [$tool, $args]) {
             $this->tool($this->vlad, $tool, $args)->assertHasErrors()->assertSee('Only the creator');
@@ -106,7 +106,8 @@ class ManagementTest extends TestCase
             $this->tool($this->vlad, ConnectLink::class, ['handle' => $handle, 'confirm' => true])->assertHasErrors();
             $this->tool($this->vlad, PanelAccessTool::class, ['handle' => $handle, 'allow' => true, 'confirm' => true])->assertHasErrors();
         }
-        $this->tool($this->vlad, ListPeople::class)->assertSee('женя')->assertDontSee('олег');
+        $this->vlad->linkSessions()->create(['name' => 'ревью', 'key_hash' => 'x']);
+        $this->tool($this->vlad, ListPeople::class, ['session' => 'ревью'])->assertSee('женя')->assertDontSee('олег');
         $this->assertFalse($oleg->fresh()->is_admin);
         $this->assertNull(User::firstWhere('handle', 'новый'));
     }
@@ -115,16 +116,16 @@ class ManagementTest extends TestCase
     {
         $this->tool($this->zhenya, CreateGroup::class, ['name' => 'Orbita', 'hidden' => true])->assertHasErrors();
         $this->tool($this->zhenya, CreateGroup::class, ['name' => 'mobius'])->assertHasErrors();
-        $this->tool($this->zhenya, CreateGroup::class, ['name' => 'Orbita', 'password' => '2222', 'hidden' => true])->assertOk()->assertDontSee('2222');
+        $this->tool($this->zhenya, CreateGroup::class, ['name' => 'Orbita', 'password' => 'пароль-номер-2', 'hidden' => true])->assertOk()->assertDontSee('пароль-номер-2');
         $orbita = Group::firstWhere('name', 'orbita');
         $this->assertFalse($orbita->listed);
 
         $this->tool($this->zhenya, UpdateGroup::class, ['group' => 'orbita'])->assertHasErrors();
-        $this->tool($this->zhenya, UpdateGroup::class, ['group' => 'orbita', 'password' => '3333'])->assertOk();
-        $this->assertTrue(Hash::check('3333', $orbita->fresh()->password));
+        $this->tool($this->zhenya, UpdateGroup::class, ['group' => 'orbita', 'password' => 'пароль-номер-3'])->assertOk();
+        $this->assertTrue(Hash::check('пароль-номер-3', $orbita->fresh()->password));
         $this->assertFalse($orbita->fresh()->listed);
         $this->tool($this->zhenya, UpdateGroup::class, ['group' => 'orbita', 'hidden' => false])->assertOk();
-        $this->assertTrue(Hash::check('3333', $orbita->fresh()->password));
+        $this->assertTrue(Hash::check('пароль-номер-3', $orbita->fresh()->password));
 
         $this->tool($this->zhenya, UpdateGroup::class, ['group' => 'orbita', 'remove_password' => true])->assertSee('Nothing has been done');
         $this->assertNotNull($orbita->fresh()->password);
@@ -137,7 +138,7 @@ class ManagementTest extends TestCase
         $this->assertModelMissing($orbita);
 
         $this->tool($this->zhenya, RemoveFromGroup::class, ['group' => 'mobius', 'handle' => 'женя', 'confirm' => true])->assertHasErrors();
-        $this->tool($this->zhenya, RemoveFromGroup::class, ['group' => 'mobius', 'handle' => 'влад', 'confirm' => true])->assertSee('change it');
+        $this->tool($this->zhenya, RemoveFromGroup::class, ['group' => 'mobius', 'handle' => 'влад', 'confirm' => true])->assertSee('change the password');
         $this->assertSame(1, $this->mobius->members()->count());
     }
 
@@ -212,9 +213,12 @@ class ManagementTest extends TestCase
         app(Work::class)->claim($api, 'shop', ['app/A.php'], 'чиню', null, null);
         Question::create(['user_id' => $this->zhenya->id, 'link_session_id' => $api->id, 'text' => 'Мержить?', 'options' => []]);
 
-        $this->tool($this->vlad, ListWork::class, ['group' => 'mobius'])->assertSee(['женя/api', 'app/A.php']);
-        $this->tool(User::factory()->create(['handle' => 'ева']), ListWork::class, ['group' => 'mobius'])->assertHasErrors();
-        $this->tool($this->zhenya, ListQuestions::class)->assertSee('Мержить?');
-        $this->tool($this->vlad, ListQuestions::class)->assertDontSee('Мержить?');
+        $eve = User::factory()->create(['handle' => 'ева']);
+        LinkSession::create(['user_id' => $eve->id, 'name' => 'чат', 'key_hash' => 'x']);
+        $this->mobius->sessions()->attach(LinkSession::create(['user_id' => $this->vlad->id, 'name' => 'ревью', 'key_hash' => 'x']));
+        $this->tool($this->vlad, ListWork::class, ['session' => 'ревью', 'group' => 'mobius'])->assertSee(['женя/api', 'app/A.php']);
+        $this->tool($eve, ListWork::class, ['session' => 'чат', 'group' => 'mobius'])->assertHasErrors();
+        $this->tool($this->zhenya, ListQuestions::class, ['session' => 'api'])->assertSee('Мержить?');
+        $this->tool($this->vlad, ListQuestions::class, ['session' => 'ревью'])->assertOk()->assertDontSee('Мержить?');
     }
 }

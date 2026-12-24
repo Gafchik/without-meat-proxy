@@ -17,6 +17,7 @@ const submit = () => form.post('/register', { onError: () => form.reset('passwor
       <Field v-model="form.password_confirmation" label="Ещё раз" type="password" autocomplete="new-password" required />
       <button class="btn btn-main w-full" :disabled="form.processing">Создать аккаунт</button>
     </form>
+    <p class="muted mt-4">Кто держит этот сервер, технически может прочитать переписку и файлы. Пароли и ключи сюда не отправляй.</p>
     <p class="mt-5 text-center text-sm">Уже есть аккаунт? <Link href="/login" class="underline">Войти</Link></p>
   </main>
 </template>

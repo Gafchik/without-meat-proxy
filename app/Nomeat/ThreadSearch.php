@@ -3,22 +3,24 @@
 namespace App\Nomeat;
 
 use App\Models\Group;
+use App\Models\LinkSession;
 use App\Models\Message;
 use App\Models\Thread;
-use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-/** Finds past threads by keywords. The more of the words a thread has, the higher it ranks. */
+/** Finds past threads by keywords, on the caller's side of the wall. The more of the words a thread has, the higher it ranks. */
 class ThreadSearch
 {
     private const MAX_TERMS = 8;
 
     private const SNIPPET = 300;
 
+    public function __construct(private Wall $wall) {}
+
     /** @return Collection<int, array{thread: Thread, matched: list<string>, snippet: string}> */
-    public function find(User $user, string $query, int $limit = 10, ?Group $group = null): Collection
+    public function find(LinkSession $session, string $query, int $limit = 10, ?Group $group = null): Collection
     {
         $terms = $this->terms($query);
 
@@ -29,8 +31,7 @@ class ThreadSearch
         $matched = [];
 
         foreach ($terms as $term) {
-            $ids = Thread::query()
-                ->where(fn (Builder $q) => $q->where('from_user_id', $user->id)->orWhere('to_user_id', $user->id))
+            $ids = $this->wall->threads(Thread::query(), $session)
                 ->when($group, fn (Builder $q) => $q->where('group_id', $group->id))
                 ->where(fn (Builder $q) => $q
                     ->where(fn (Builder $q) => $this->matches($q, 'subject', $term))

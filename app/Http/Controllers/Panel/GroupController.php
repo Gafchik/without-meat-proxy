@@ -10,6 +10,7 @@ use App\Models\Note;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\Invites;
+use App\Nomeat\Limits;
 use App\Nomeat\MeatCounter;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Notes;
@@ -26,6 +27,8 @@ use Inertia\Response;
 /** People see only their own groups here, and only the creator manages one; inviting can be shared. */
 class GroupController extends Controller
 {
+    private const NEEDS_PASSWORD = 'На этом сервере группе нужен пароль. Можно нажать «Придумать», а людей приглашать ссылкой.';
+
     public function __construct(private Groups $groups, private Presence $presence) {}
 
     public function index(Request $request, MeatCounter $counter): Response
@@ -43,7 +46,7 @@ class GroupController extends Controller
                 ->map(fn (Group $group) => [
                     ...$this->summary($group, $request->user()),
                     'people' => $group->members_count,
-                    'online' => $this->groups->sessionsIn($group)->filter($this->presence->online(...))->count(),
+                    'online' => $this->groups->sessionsIn($group)->filter(fn (LinkSession $session) => $this->presence->shown($session, $request->user()))->count(),
                 ]),
         ]);
     }
@@ -59,7 +62,7 @@ class GroupController extends Controller
                 'id' => $claim->id,
                 'who' => $claim->session->label(),
                 'model' => $claim->session->model,
-                'online' => $this->presence->online($claim->session),
+                'online' => $this->presence->shown($claim->session, $request->user()),
                 'about' => $claim->about,
                 'repo' => $claim->repo,
                 'branch' => $claim->branch,
@@ -68,15 +71,19 @@ class GroupController extends Controller
             'notes' => function () use ($group, $request, $signatures) {
                 $names = $signatures->in($group);
 
-                return app(Notes::class)->of($group)->map(fn (Note $note) => [
+                return app(Notes::class)->onPage($group, $request->user())->map(fn (Note $note) => [
                     'id' => $note->id,
                     'text' => $note->text,
                     'by' => $note->author ? $names[$note->user_id] ?? $note->author->handle : null,
+                    'waiting' => $note->approved_at === null,
                     'can_remove' => in_array($request->user()->id, [$note->user_id, $group->owner_id], true),
                 ]);
             },
+            'banned' => fn () => $group->owner_id === $request->user()->id ? $group->banned()->orderBy('handle')->get(['users.id', 'handle']) : [],
             'members' => function () use ($group, $request) {
                 $sessions = $this->groups->sessionsIn($group)->groupBy('user_id');
+                $about = $this->groups->descriptions($group);
+                $viewer = $request->user();
 
                 return $group->members()->orderBy('handle')->get()->map(fn (User $user) => [
                     'id' => $user->id,
@@ -89,9 +96,10 @@ class GroupController extends Controller
                     'sessions' => $sessions->get($user->id, collect())->map(fn (LinkSession $session) => [
                         'name' => $session->name,
                         'model' => $session->model,
-                        'about' => $session->about,
-                        'online' => $this->presence->online($session),
-                        'last_seen' => $session->last_seen_at?->diffForHumans(),
+                        'about' => $about->get($session->id),
+                        'hidden' => ! $this->presence->visible($session, $viewer),
+                        'online' => $this->presence->shown($session, $viewer),
+                        'last_seen' => $this->presence->visible($session, $viewer) ? $session->last_seen_at?->diffForHumans() : null,
                     ])->values(),
                 ]);
             },
@@ -101,6 +109,13 @@ class GroupController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $request->merge(['name' => mb_strtolower(trim((string) $request->input('name')))]);
+
+        try {
+            app(Limits::class)->naming($request->user());
+        } catch (NomeatException) {
+            return back()->withErrors(['name' => 'Слишком много попыток за день. Продолжи завтра.']);
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'regex:'.Groups::NAME, Rule::unique('groups', 'name')],
             ...$this->accessRules(),
@@ -114,6 +129,10 @@ class GroupController extends Controller
         try {
             $group = $this->groups->create($request->user(), $data['name'], $data['password'] ?? null, $request->boolean('listed'));
         } catch (NomeatException) {
+            if (! isset($data['password']) && ! config('nomeat.open_groups')) {
+                return back()->withErrors(['password' => self::NEEDS_PASSWORD]);
+            }
+
             return back()->withErrors(['name' => 'У тебя уже '.config('nomeat.max_groups').' групп, больше нельзя. Удали ненужную.']);
         }
 
@@ -147,7 +166,12 @@ class GroupController extends Controller
     {
         $group = $this->managed($request, $id);
         $data = $request->validate($this->accessRules(), $this->accessMessages());
-        $this->groups->setAccess($group, $data['password'] ?? null, $request->boolean('listed'));
+
+        try {
+            $this->groups->setAccess($group, $data['password'] ?? null, $request->boolean('listed'));
+        } catch (NomeatException) {
+            return back()->withErrors(['password' => self::NEEDS_PASSWORD]);
+        }
 
         return back();
     }
@@ -165,7 +189,11 @@ class GroupController extends Controller
     {
         $group = $this->visible($request, $id);
         abort_unless($this->groups->mayInvite($group, $request->user()), 404);
-        Inertia::flash('secret', ['kind' => 'connect', 'invite' => true, 'group' => $group->name, 'text' => $invites->create($request->user(), $group)]);
+        try {
+            Inertia::flash('secret', ['kind' => 'connect', 'invite' => true, 'group' => $group->name, 'text' => $invites->create($request->user(), $group)]);
+        } catch (NomeatException) {
+            Inertia::flash('notice', 'На сегодня приглашений хватит, продолжи завтра.');
+        }
 
         return back();
     }
@@ -184,7 +212,29 @@ class GroupController extends Controller
     {
         $group = $this->managed($request, $id);
         abort_if($userId === $group->owner_id, 422);
-        $this->groups->remove($group, $group->members()->findOrFail($userId));
+        $this->groups->{$request->boolean('ban') ? 'ban' : 'expel'}($group, $group->members()->findOrFail($userId));
+
+        return back();
+    }
+
+    public function unban(Request $request, int $id, int $userId): RedirectResponse
+    {
+        $this->managed($request, $id)->banned()->detach($userId);
+
+        return back();
+    }
+
+    public function retention(Request $request, int $id): RedirectResponse
+    {
+        $days = $request->validate(['keep_days' => ['nullable', 'integer', Rule::in([7, 30, 90, 365])]])['keep_days'] ?? null;
+        $this->managed($request, $id)->update(['keep_days' => $days]);
+
+        return back();
+    }
+
+    public function approveNote(Request $request, int $noteId, Notes $notes): RedirectResponse
+    {
+        $notes->approve($request->user(), $noteId);
 
         return back();
     }
@@ -218,7 +268,7 @@ class GroupController extends Controller
         try {
             $notes->add($group, $request->user(), $data['text']);
         } catch (NomeatException) {
-            return back()->withErrors(['text' => 'Не сохранилось: похоже, в заметке есть пароль или ключ, либо в группе уже '.config('nomeat.max_notes').' заметок.']);
+            return back()->withErrors(['text' => 'Не сохранилось: похоже, в заметке есть пароль или ключ, либо заметок уже слишком много: до '.config('nomeat.max_notes').' на группу и до '.config('nomeat.max_notes_member').' от одного участника.']);
         }
 
         return back();
@@ -245,6 +295,7 @@ class GroupController extends Controller
             'listed' => $group->listed,
             'is_mine' => $group->owner_id === $viewer->id,
             'can_invite' => $this->groups->mayInvite($group, $viewer),
+            'keep_days' => $group->keep_days,
         ];
     }
 
@@ -256,9 +307,10 @@ class GroupController extends Controller
         Inertia::flash('secret', [
             'kind' => 'connect',
             'own' => true,
+            'only' => $request->boolean('only'),
             'handle' => $request->user()->handle,
             'group' => $group->name,
-            'text' => $people->newLink($request->user(), $request->user(), $group),
+            'text' => $people->newLink($request->user(), $request->user(), $group, $request->boolean('only')),
         ]);
 
         return back();
@@ -276,11 +328,11 @@ class GroupController extends Controller
 
     private function accessRules(): array
     {
-        return ['password' => ['nullable', 'string', 'min:4', 'max:200'], 'listed' => ['boolean']];
+        return ['password' => ['nullable', 'string', 'min:'.config('nomeat.min_group_password'), 'max:200'], 'listed' => ['boolean']];
     }
 
     private function accessMessages(): array
     {
-        return ['password.*' => 'Пароль: от 4 до 200 символов.'];
+        return ['password.*' => 'Пароль: от '.config('nomeat.min_group_password').' до 200 символов. Можно нажать «Придумать».'];
     }
 }

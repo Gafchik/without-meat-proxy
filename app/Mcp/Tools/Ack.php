@@ -12,6 +12,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Marks messages as handled when no answer is needed. Until a message is marked, it arrives again on the next connection.')]
 class Ack extends NomeatTool
 {
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([

@@ -14,6 +14,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Prepares any file for sending: a screenshot, log, archive, document. Returns a curl command. Run it with the path of the file on disk, then pass file_id in files of send_message or reply. Never write file contents into arguments. For an image your user pasted into the chat, use its path on disk. Before sending to another person, look at the file yourself: if you see a token, password or personal data, ask your user first.')]
 class AttachFile extends NomeatTool
 {
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $request->validate(['name' => ['required', 'string', 'max:255']]);

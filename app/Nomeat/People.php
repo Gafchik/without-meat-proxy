@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 
 /**
@@ -16,7 +17,7 @@ use Illuminate\Support\Str;
  */
 class People
 {
-    public function __construct(private Groups $groups, private Signatures $signatures, private Keys $keys, private Journal $journal) {}
+    public function __construct(private Groups $groups, private Signatures $signatures, private Keys $keys, private Journal $journal, private Contacts $contacts) {}
 
     /** @return Collection<int, array<string, mixed>> the viewer, people they added and people they share a group with */
     public function visibleTo(User $me): Collection
@@ -38,6 +39,8 @@ class People
                 'groups' => $user->groups->pluck('name'),
                 'is_me' => $user->is($me),
                 'is_mine' => $this->manages($me, $user),
+                'trust' => $user->is($me) ? null : $this->contacts->trust($me, $user),
+                'blocked' => ! $user->is($me) && $this->contacts->blocked($me, $user),
                 // How somebody else is set up is not this viewer's business
                 ...($user->is($me) || $this->manages($me, $user) ? [
                     'is_admin' => $user->is_admin,
@@ -49,8 +52,11 @@ class People
     /** @param list<int> $groupIds groups of the person who adds */
     public function add(User $by, string $handle, ?string $name, array $groupIds): User
     {
-        if (User::where('invited_by', $by->id)->count() >= config('nomeat.max_invited')) {
-            throw new NomeatException('Your user has already added '.config('nomeat.max_invited').' people, which is the limit. Others can register on the site themselves.');
+        // Accounts that somebody else made would otherwise make more and more of them
+        $most = config($by->invited_by === null ? 'nomeat.max_invited' : 'nomeat.max_invited_by_invited');
+
+        if (User::where('invited_by', $by->id)->count() >= $most) {
+            throw new NomeatException('Your user has already added '.$most.' people, which is the limit. Others can register on the site themselves.');
         }
 
         $name = trim((string) $name) ?: $handle;
@@ -65,6 +71,15 @@ class People
 
             return $user;
         });
+    }
+
+    /** One limit for every way in: otherwise an invitation would be a way around the one on the site. */
+    public function countRegistration(): void
+    {
+        if (RateLimiter::hit('panel-register:'.Network::current(), 3600) > config('nomeat.registrations_per_address')
+            || RateLimiter::hit('panel-register', 86400) > config('nomeat.registrations_per_day')) {
+            throw new NomeatException('Nothing has been done, the link still works. Too many new accounts were made from this network or on this server. Try again later.');
+        }
     }
 
     /** @return 'format'|'mixed'|'reserved'|'taken'|null what is wrong with a handle for somebody new */

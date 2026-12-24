@@ -20,13 +20,16 @@ use App\Mcp\Tools\SetStatus;
 use App\Models\Group;
 use App\Models\LinkSession;
 use App\Models\Message;
+use App\Models\Outgoing;
 use App\Models\Thread;
 use App\Models\User;
 use App\Nomeat\Files;
 use App\Nomeat\Frame;
 use App\Nomeat\Groups;
 use App\Nomeat\Mailbox;
+use App\Nomeat\Outbox;
 use App\Nomeat\Presence;
+use App\Nomeat\Questions;
 use App\Nomeat\ThreadSearch;
 use App\Nomeat\Tickets;
 use App\Nomeat\Waker;
@@ -157,11 +160,13 @@ class NomeatTest extends TestCase
         $this->connect($this->vlad, 'ревью');
         $this->connect($this->zhenya, 'секрет');
 
-        $this->tool($this->vlad, ListPeers::class)->assertDontSee('секрет');
+        $this->join($this->vlad, 'ревью', 'mobius')->assertOk();
+        $peers = fn () => $this->tool($this->vlad, ListPeers::class, ['session' => 'ревью'])->assertOk();
+        $peers()->assertDontSee('секрет');
         $this->send($this->vlad, 'ревью', 'женя/секрет')->assertHasErrors();
 
         $this->join($this->zhenya, 'секрет', 'mobius')->assertOk();
-        $this->tool($this->vlad, ListPeers::class)->assertSee('секрет');
+        $peers()->assertSee('секрет');
         $this->send($this->vlad, 'ревью', 'женя/секрет')->assertOk();
     }
 
@@ -211,7 +216,7 @@ class NomeatTest extends TestCase
         $eve = User::factory()->create(['handle' => 'ева']);
         $this->connect($eve, 'x');
 
-        $this->tool($eve, ReadThread::class, ['thread_id' => 1])->assertHasErrors()->assertDontSee('тайна');
+        $this->tool($eve, ReadThread::class, ['session' => 'x', 'thread_id' => 1])->assertHasErrors()->assertDontSee('тайна');
         $this->tool($eve, Reply::class, ['session' => 'x', 'thread_id' => 1, 'text' => 'y'])->assertHasErrors();
         $this->tool($eve, MoveThread::class, ['session' => 'x', 'thread_id' => 1, 'to' => 'x'])->assertHasErrors();
         $this->tool($eve, SetStatus::class, ['session' => 'x', 'thread_id' => 1, 'status' => 'closed'])->assertHasErrors();
@@ -229,8 +234,33 @@ class NomeatTest extends TestCase
         $reply($this->zhenya, 'дежурный')->assertOk();
         $reply($this->vlad, 'ревью')->assertOk();
         $reply($this->zhenya, 'дежурный')->assertHasErrors();
-        $reply($this->zhenya, 'дежурный', ['from_human' => true])->assertOk();
+
+        // The AI saying so is not enough: the message waits for the button
+        $reply($this->zhenya, 'дежурный', ['from_human' => true])->assertOk()->assertSee('WAITING FOR YOUR USER');
+        $this->assertSame(3, Message::count());
+        $this->assertTrue(app(Outbox::class)->approve(Outgoing::sole()));
+        $this->assertSame(4, Message::count());
         $reply($this->vlad, 'ревью')->assertOk();
+        $this->assertSame(5, Message::count());
+    }
+
+    public function test_answer_of_the_user_lifts_the_pause_once(): void
+    {
+        config(['nomeat.max_auto_streak' => 2]);
+        $this->connect($this->vlad, 'ревью');
+        $duty = $this->connect($this->zhenya, 'дежурный');
+        $this->send($this->vlad, 'ревью', 'женя');
+        $reply = fn (User $u, string $s) => $this->tool($u, Reply::class, ['session' => $s, 'thread_id' => 1, 'text' => uniqid()]);
+        $reply($this->zhenya, 'дежурный')->assertOk();
+        $reply($this->zhenya, 'дежурный')->assertHasErrors();
+
+        $question = app(Questions::class)->ask($duty, 'Что ответить?', [], Thread::sole());
+        $reply($this->zhenya, 'дежурный')->assertHasErrors();
+        app(Questions::class)->answer($question, 'Да', 'panel');
+        $reply($this->zhenya, 'дежурный')->assertOk();
+        $reply($this->vlad, 'ревью')->assertOk();
+        $reply($this->zhenya, 'дежурный')->assertOk();
+        $reply($this->zhenya, 'дежурный')->assertHasErrors();
     }
 
     public function test_only_the_asked_human_can_lift_the_pause(): void
@@ -241,11 +271,14 @@ class NomeatTest extends TestCase
         $this->tool($this->zhenya, SetStatus::class, ['session' => 'дежурный', 'thread_id' => 1, 'status' => 'waiting_human'])->assertOk();
 
         $this->tool($this->vlad, Reply::class, ['session' => 'ревью', 'thread_id' => 1, 'text' => 'x'])->assertHasErrors();
-        $this->tool($this->vlad, SetStatus::class, ['session' => 'ревью', 'thread_id' => 1, 'status' => 'open', 'from_human' => true])->assertHasErrors();
+        $this->tool($this->vlad, SetStatus::class, ['session' => 'ревью', 'thread_id' => 1, 'status' => 'open'])->assertHasErrors();
         $this->tool($this->vlad, Reply::class, ['session' => 'ревью', 'thread_id' => 1, 'text' => 'x', 'from_human' => true])->assertOk();
+        app(Outbox::class)->approve(Outgoing::sole());
         $this->assertSame('waiting_human', Thread::sole()->status);
 
         $this->tool($this->zhenya, Reply::class, ['session' => 'дежурный', 'thread_id' => 1, 'text' => 'да', 'from_human' => true])->assertOk();
+        $this->assertSame('waiting_human', Thread::sole()->status);
+        app(Outbox::class)->approve(Outgoing::latest('id')->first());
         $this->assertSame('open', Thread::sole()->status);
     }
 
@@ -372,7 +405,7 @@ class NomeatTest extends TestCase
         $this->assertSame(1, preg_match('/^📎 скрин 1\.png, 11 B: (\S+)$/mu', Frame::message(Message::sole()), $m));
         $response = $this->get($m[1])->assertOk()->assertHeader('Content-Type', 'application/octet-stream');
         $this->assertSame("\x89PNG\0binary", $response->streamedContent());
-        $this->tool($this->zhenya, ReadThread::class, ['thread_id' => 1])->assertSee('скрин 1.png');
+        $this->tool($this->zhenya, ReadThread::class, ['session' => 'дежурный', 'thread_id' => 1])->assertSee('скрин 1.png');
 
         $this->travel(25)->hours();
         $this->get($m[1])->assertForbidden();
@@ -410,7 +443,7 @@ class NomeatTest extends TestCase
         $send($this->vlad, 'ревью', 'женя', $id)->assertHasErrors();
     }
 
-    public function test_file_limits_and_secret_warning(): void
+    public function test_file_limits_and_secrets(): void
     {
         Storage::fake('local');
         config(['nomeat.max_file' => 50]);
@@ -419,7 +452,9 @@ class NomeatTest extends TestCase
 
         $this->putFile($url, str_repeat('a', 51))->assertStatus(422);
         $this->putFile($url, '')->assertStatus(422);
-        $this->putFile($url, 'ghp_'.str_repeat('a', 36))->assertOk()->assertSee('secret');
+        $this->putFile($url, 'ghp_'.str_repeat('a', 36))->assertStatus(422)->assertSee('secret');
+        // The same link takes the cleaned file
+        $this->putFile($url, 'без ключа')->assertOk();
     }
 
     public function test_file_name_is_safe_for_a_shell_and_a_single_line(): void
@@ -459,13 +494,14 @@ class NomeatTest extends TestCase
         $this->connect($this->zhenya, 'дежурный');
         $this->send($this->vlad, 'ревью', 'женя', 'OrderService падает');
         $this->send($this->vlad, 'ревью', 'женя', 'OrderService: двойное списание');
-        $outsider = User::factory()->create(['handle' => 'олег']);
+        $outsider = $this->connect(User::factory()->create(['handle' => 'олег']), 'чужой');
+        $duty = LinkSession::firstWhere('name', 'дежурный');
 
-        $search = fn (User $user, string $query) => $this->tool($user, SearchThreads::class, ['query' => $query]);
+        $search = fn (User $user, string $query) => $this->tool($user, SearchThreads::class, ['session' => 'дежурный', 'query' => $query]);
 
         $search($this->zhenya, 'orderservice списание')->assertOk()
             ->assertSee('"thread_id":2')->assertSee('"thread_id":1')->assertSee('двойное');
-        $found = app(ThreadSearch::class)->find($this->zhenya, 'orderservice списание');
+        $found = app(ThreadSearch::class)->find($duty, 'orderservice списание');
         $this->assertSame([2, 1], $found->pluck('thread.id')->all());
         $this->assertCount(0, app(ThreadSearch::class)->find($outsider, 'orderservice'));
         $search($this->zhenya, 'a b')->assertHasErrors();
@@ -552,8 +588,9 @@ class NomeatTest extends TestCase
         $this->join($this->zhenya, 'пет', 'orbita')->assertOk();
         $this->join($olesya, 'дизайн', 'orbita', 'секрет')->assertOk();
 
-        $this->tool($this->vlad, ListPeers::class)->assertDontSee(['orbita', 'пет', 'олеся']);
-        $this->tool($this->vlad, ListGroups::class)->assertDontSee('orbita');
+        $this->join($this->vlad, 'ревью', 'mobius')->assertOk();
+        $this->tool($this->vlad, ListPeers::class, ['session' => 'ревью'])->assertOk()->assertDontSee(['orbita', 'пет', 'олеся']);
+        $this->tool($this->vlad, ListGroups::class, ['session' => 'ревью'])->assertOk()->assertDontSee('orbita');
         $this->send($this->vlad, 'ревью', 'женя/пет')->assertHasErrors();
         $this->send($this->vlad, 'ревью', 'олеся')->assertHasErrors();
         $this->send($olesya, 'дизайн', 'женя/пет')->assertOk();
@@ -563,7 +600,9 @@ class NomeatTest extends TestCase
         $thread = Thread::latest('id')->first();
         $move = fn () => $this->tool($this->zhenya, MoveThread::class, ['session' => 'дежурный', 'thread_id' => $thread->id, 'to' => 'пет']);
         $move()->assertHasErrors();
-        $this->join($this->zhenya, 'пет', 'mobius')->assertOk();
+        $this->join($this->zhenya, 'пет', 'mobius')->assertOk()->assertSee('WAITING FOR YOUR USER');
+        $move()->assertHasErrors();
+        app(Outbox::class)->approve(Outgoing::sole());
         $move()->assertOk();
         $this->assertStringContainsString('group mobius', Frame::message($thread->messages()->sole()));
     }
@@ -581,7 +620,7 @@ class NomeatTest extends TestCase
 
         $this->join($olesya, 'один', 'orbita', 'секрет')->assertOk();
         $this->join($olesya, 'два', 'orbita')->assertOk();
-        $this->tool($olesya, ListGroups::class)->assertSee(['orbita', 'mobius'])->assertSee('"needs_password":true');
+        $this->tool($olesya, ListGroups::class, ['session' => 'два'])->assertSee(['orbita', 'mobius'])->assertSee('"needs_password":true');
     }
 
     public function test_group_passwords_cannot_be_guessed(): void
@@ -610,10 +649,10 @@ class NomeatTest extends TestCase
         $send('orbita')->assertOk();
         $this->assertSame($orbita->id, Thread::latest('id')->first()->group_id);
 
-        // The group the session is in wins
-        $this->join($this->vlad, 'ревью', 'mobius')->assertOk();
+        // From then on the session belongs to that group
         $send()->assertOk();
-        $this->assertSame($this->mobius->id, Thread::latest('id')->first()->group_id);
+        $this->assertSame($orbita->id, Thread::latest('id')->first()->group_id);
+        $send('mobius')->assertHasErrors(['Session "ревью" is not in the group this would go through. Ask your user: they can let it in (join_group), or write from a chat that is there.']);
         $this->tool($this->vlad, AskEveryone::class, ['session' => 'ревью', 'question' => '?', 'group' => 'нет'])->assertHasErrors();
     }
 

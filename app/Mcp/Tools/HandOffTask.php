@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Models\Outgoing;
 use App\Models\User;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -13,6 +14,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 class HandOffTask extends NomeatTool
 {
     protected bool $sends = true;
+
+    protected bool $limited = true;
 
     private const SECTIONS = [
         'goal' => 'Goal',
@@ -44,6 +47,10 @@ class HandOffTask extends NomeatTool
         $body = implode("\n\n", array_map(fn ($key, $text) => self::SECTIONS[$key].":\n".trim($text), array_keys($sections), $sections));
 
         $message = $this->mailbox->send($this->session($request), $data['to'], $body, $data['title'], $this->codeRefs($request), $data['from_human'] ?? false, $data['files'] ?? [], 'task', $data['group'] ?? null);
+
+        if ($message instanceof Outgoing) {
+            return $this->held($message);
+        }
 
         return [
             'thread_id' => $message->thread_id,

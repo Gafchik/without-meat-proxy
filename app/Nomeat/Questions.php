@@ -80,34 +80,40 @@ class Questions
                 return false;
             }
 
-            $thread = Thread::create([
-                'kind' => 'answer',
-                'status' => 'closed',
-                'subject' => "Question #{$question->id}",
-                'from_user_id' => $question->user_id,
-                'to_user_id' => $question->user_id,
-                'to_session_id' => $question->link_session_id,
-            ]);
-            $thread->messages()->create([
-                'sender_user_id' => $question->user_id,
-                'sender_label' => $question->user->handle.' ('.$via.')',
-                'recipient_user_id' => $question->user_id,
-                'recipient_session_id' => $question->link_session_id,
-                'body' => "Answer: {$answer}\nYou asked: {$question->text}",
-                'meta' => $question->thread_id ? ['about_thread' => (string) $question->thread_id] : null,
-                'from_human' => true,
-                'side' => 'from',
-            ]);
+            $this->tell($question->session, "Question #{$question->id}", $via, "Answer: {$answer}\nYou asked: {$question->text}",
+                $question->thread_id ? ['about_thread' => (string) $question->thread_id] : []);
 
             return true;
         });
 
         if ($done) {
-            $this->waker->wake($question->link_session_id);
             $this->telegram->closeQuestion($question->refresh());
         }
 
         return $done;
+    }
+
+    /**
+     * Brings a decision of the user to one of their sessions. Only what they did signed in may come this way.
+     *
+     * @param  array<string, string>  $meta
+     */
+    public function tell(LinkSession $session, string $subject, string $via, string $body, array $meta = []): void
+    {
+        $id = $session->user_id;
+        $thread = Thread::create(['kind' => 'answer', 'status' => 'closed', 'subject' => $subject, 'from_user_id' => $id, 'to_user_id' => $id, 'to_session_id' => $session->id]);
+        $thread->messages()->create([
+            'sender_user_id' => $id,
+            'sender_label' => "{$session->user->handle} ({$via})",
+            'recipient_user_id' => $id,
+            'recipient_session_id' => $session->id,
+            'body' => $body,
+            'meta' => $meta ?: null,
+            'from_human' => true,
+            'side' => 'from',
+        ]);
+
+        DB::afterCommit(fn () => $this->waker->wake($session->id));
     }
 
     /** @return Builder<Question> */

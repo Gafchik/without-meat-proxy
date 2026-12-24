@@ -21,13 +21,14 @@ class SecurityOverview extends NomeatTool
     {
         $keys = app(Keys::class);
         $current = $keys->current($user)?->id;
+        $sees = $this->sees($request, $user);
 
         return [
             'keys' => $keys->of($user)->map(fn (Key $key) => array_filter([
                 'key_id' => $key->id,
                 'name' => $key->name,
                 'this_one' => $key->id === $current ?: null,
-                'limited_to_groups' => $key->group_ids === null ? null : $user->groups()->whereKey($key->group_ids)->pluck('name')->all(),
+                'limited_to_groups' => $key->group_ids === null ? null : $user->groups()->whereKey($key->group_ids)->when($sees, fn ($q) => $q->whereKey($sees->modelKeys()))->pluck('name')->all(),
                 'last_used' => $key->last_used_at?->toIso8601String() ?? 'never',
                 'address' => $key->ip,
                 'program' => $key->agent,
@@ -37,7 +38,8 @@ class SecurityOverview extends NomeatTool
             'journal' => app(Journal::class)->of($user, 30)->map(fn (SecurityEvent $event) => [
                 'when' => $event->created_at->toIso8601String(),
                 'what' => $event->kind,
-                ...$event->detail ?? [],
+                // Names of people and groups could belong to a group this chat must not know about
+                ...($sees === null ? $event->detail ?? [] : array_diff_key($event->detail ?? [], array_flip(['group', 'person', 'session', 'for']))),
             ]),
             'next' => 'A key is taken away with revoke_key. Password, second check and spare codes are changed only by your user at '.rtrim((string) config('app.url'), '/').'/security, never by you.',
         ];
@@ -45,6 +47,6 @@ class SecurityOverview extends NomeatTool
 
     public function schema(JsonSchema $schema): array
     {
-        return [];
+        return ['session' => $schema->string()->description('Your session, if this chat is connected.')];
     }
 }

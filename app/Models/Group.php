@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['name', 'password', 'listed', 'owner_id'])]
+#[Fillable(['name', 'password', 'listed', 'owner_id', 'keep_days'])]
 #[Hidden(['password'])]
 class Group extends Model
 {
@@ -25,6 +25,12 @@ class Group extends Model
     public function members(): BelongsToMany
     {
         return $this->belongsToMany(User::class)->withPivot('signature', 'can_invite');
+    }
+
+    /** People who may not come back, whatever password or invitation they have. */
+    public function banned(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'group_bans');
     }
 
     /** Sessions that entered explicitly. Dispatchers are in all groups of their person and are not stored. */

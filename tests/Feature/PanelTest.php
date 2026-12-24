@@ -92,13 +92,13 @@ class PanelTest extends TestCase
     {
         $this->signIn($this->vlad);
         $url = "/groups/{$this->mobius->id}";
-        $this->put($url, ['password' => 'взлом'])->assertNotFound();
+        $this->put($url, ['password' => 'взлом-пароля-группы'])->assertNotFound();
         $this->delete($url)->assertNotFound();
         $this->delete("{$url}/members/{$this->zhenya->id}")->assertNotFound();
 
         $this->signIn($this->zhenya);
-        $this->put($url, ['password' => '3333', 'listed' => false])->assertSessionHasNoErrors();
-        $this->assertTrue(Hash::check('3333', $this->mobius->fresh()->password));
+        $this->put($url, ['password' => 'пароль-номер-3', 'listed' => false])->assertSessionHasNoErrors();
+        $this->assertTrue(Hash::check('пароль-номер-3', $this->mobius->fresh()->password));
         $this->assertFalse($this->mobius->fresh()->listed);
         $this->delete("{$url}/members/{$this->vlad->id}")->assertRedirect();
         $this->assertSame(['женя'], $this->mobius->members()->pluck('handle')->all());
@@ -115,8 +115,8 @@ class PanelTest extends TestCase
         $this->signIn($this->zhenya);
         $this->post('/groups', ['name' => ' MOBIUS '])->assertSessionHasErrors('name');
         $this->post('/groups', ['name' => 'a/b'])->assertSessionHasErrors('name');
-        $this->post('/groups', ['name' => 'Новая', 'password' => '12', 'listed' => true])->assertSessionHasErrors('password');
-        $this->post('/groups', ['name' => 'Новая', 'password' => '1234', 'listed' => true])->assertSessionHasNoErrors();
+        $this->post('/groups', ['name' => 'Новая', 'password' => 'короткий', 'listed' => true])->assertSessionHasErrors('password');
+        $this->post('/groups', ['name' => 'Новая', 'password' => 'длинный пароль 12', 'listed' => true])->assertSessionHasNoErrors();
         $this->assertSame($this->zhenya->id, Group::firstWhere('name', 'новая')->owner_id);
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Models\Outgoing;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\Invites;
@@ -21,7 +22,11 @@ class AcceptInvite extends NomeatTool
         $group = app(Invites::class)->accept($user, $data['link']);
 
         if ($session) {
-            app(Groups::class)->join($session, $group->name, null);
+            $entered = app(Groups::class)->join($session, $group->name, null);
+
+            if ($entered instanceof Outgoing) {
+                return ['your_user_joined' => $group->name, 'this_session' => $this->held($entered)];
+            }
         }
 
         return [

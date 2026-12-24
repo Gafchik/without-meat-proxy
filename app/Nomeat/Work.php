@@ -11,7 +11,7 @@ use Illuminate\Support\Collection;
 /** Announcements of who is changing which files, so that overlaps surface before the code is written. */
 class Work
 {
-    public function __construct(private Groups $groups, private SecretScanner $secrets) {}
+    public function __construct(private Groups $groups, private Wall $wall, private SecretScanner $secrets) {}
 
     /**
      * @param  list<string>  $paths
@@ -73,7 +73,19 @@ class Work
         return Claim::with('session.user')->where('group_id', $group->id)->where('expires_at', '>', now())->latest('updated_at');
     }
 
-    /** Other sessions of the same person, and everything announced in the person's groups. */
+    /** @param list<string> $paths */
+    public function isBroad(array $paths): bool
+    {
+        return array_intersect($paths, ['.', '', '*', '**']) !== [];
+    }
+
+    /** The other session of the same person works for a group that this one must not learn about. */
+    public function apart(Claim $other, LinkSession $session): bool
+    {
+        return $other->user_id === $session->user_id && $this->wall->outside($other->session, $this->groups->ofSession($session)->modelKeys())->isNotEmpty();
+    }
+
+    /** What was announced in the same groups, and by the person's own sessions. Some of those may be behind the wall: see apart(). */
     private function visibleTo(LinkSession $session): Builder
     {
         return Claim::with('session.user', 'group')
@@ -81,7 +93,7 @@ class Work
             ->where('expires_at', '>', now())
             ->where(fn (Builder $q) => $q
                 ->where('user_id', $session->user_id)
-                ->orWhereIn('group_id', $session->user->groups()->select('groups.id')));
+                ->orWhereIn('group_id', $this->groups->ofSession($session)->modelKeys()));
     }
 
     private function pickGroup(LinkSession $session, ?string $name): ?Group

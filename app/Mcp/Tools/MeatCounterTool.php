@@ -15,13 +15,14 @@ class MeatCounterTool extends NomeatTool
 {
     protected function run(Request $request, User $user): array
     {
-        $week = app(MeatCounter::class)->week($user);
+        $sees = $this->sees($request, $user);
+        $week = app(MeatCounter::class)->week($user, $sees);
 
-        return ['days' => MeatCounter::DAYS, 'total_with_own_sessions' => $week['total'], 'groups' => $week['groups']->values()];
+        return array_filter(['note' => $sees ? self::REST : null, 'days' => MeatCounter::DAYS, 'total_with_own_sessions' => $week['total'], 'groups' => $week['groups']->values()]);
     }
 
     public function schema(JsonSchema $schema): array
     {
-        return [];
+        return ['session' => $schema->string()->description('Your session, if this chat is connected.')];
     }
 }

@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Models\User;
 use App\Nomeat\Questions;
+use App\Nomeat\Wall;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -15,6 +16,8 @@ class AskHuman extends NomeatTool
 {
     protected bool $sends = true;
 
+    protected bool $limited = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([
@@ -23,7 +26,7 @@ class AskHuman extends NomeatTool
             'options.*' => ['string', 'min:1', 'max:60', 'distinct'],
             'thread_id' => ['nullable', 'integer'],
         ]);
-        $thread = isset($data['thread_id']) ? $this->mailbox->thread($user, $data['thread_id']) : null;
+        $thread = isset($data['thread_id']) ? app(Wall::class)->thread($this->session($request), $data['thread_id']) : null;
         $question = app(Questions::class)->ask($this->session($request), $data['question'], array_values($data['options'] ?? []), $thread);
 
         return [

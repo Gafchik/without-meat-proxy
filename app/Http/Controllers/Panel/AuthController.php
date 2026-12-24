@@ -4,7 +4,7 @@ namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Nomeat\Network;
+use App\Nomeat\NomeatException;
 use App\Nomeat\PanelAccess;
 use App\Nomeat\People;
 use App\Nomeat\SecondFactor;
@@ -14,7 +14,6 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -55,8 +54,9 @@ class AuthController extends Controller
         ]);
 
         // Counted only for a finished form, so typos do not use the attempts up
-        if (RateLimiter::hit('panel-register:'.Network::current(), 3600) > config('nomeat.registrations_per_address')
-            || RateLimiter::hit('panel-register', 86400) > config('nomeat.registrations_per_day')) {
+        try {
+            $this->people->countRegistration();
+        } catch (NomeatException) {
             throw ValidationException::withMessages(['handle' => 'Слишком много регистраций. Попробуй позже.']);
         }
 

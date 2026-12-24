@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
+use App\Models\Group;
 use App\Models\Key;
 use App\Models\SecurityEvent;
+use App\Nomeat\Emergency;
+use App\Nomeat\Erasure;
 use App\Nomeat\Journal;
 use App\Nomeat\Keys;
 use App\Nomeat\PanelAccess;
@@ -38,6 +41,9 @@ class SecurityController extends Controller
                 'used' => $key->last_used_at?->diffForHumans(),
                 'made' => $key->created_at->diffForHumans(),
             ]),
+            'my_groups' => fn () => Group::where('owner_id', $me->id)->orderBy('name')->pluck('name'),
+            'stopped' => fn () => $me->stopped_at !== null,
+            'hidden' => fn () => $me->hide_presence,
             'idle_days' => config('nomeat.key_idle_days'),
             'second_factor' => fn () => $this->second->enabled($me),
             'codes_left' => fn () => count($me->recovery_codes ?? []),
@@ -47,6 +53,27 @@ class SecurityController extends Controller
                 'when' => $event->created_at->diffForHumans(),
             ]),
         ]);
+    }
+
+    public function stop(Request $request, Emergency $emergency): RedirectResponse
+    {
+        $emergency->stop($request->user());
+
+        return back();
+    }
+
+    public function resume(Request $request, Emergency $emergency): RedirectResponse
+    {
+        $emergency->resume($request->user());
+
+        return back();
+    }
+
+    public function presence(Request $request): RedirectResponse
+    {
+        $request->user()->update(['hide_presence' => $request->boolean('hide')]);
+
+        return back();
     }
 
     public function revokeKey(Request $request, int $id): RedirectResponse
@@ -135,6 +162,19 @@ class SecurityController extends Controller
         $this->showCodes($request);
 
         return back();
+    }
+
+    /** Gone for good, with the groups the person created. */
+    public function deleteAccount(Request $request, Erasure $erasure): RedirectResponse
+    {
+        $this->confirmPassword($request);
+        $user = $request->user();
+        Auth::logout();
+        $erasure->account($user);
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect('/login');
     }
 
     private function showCodes(Request $request): void
