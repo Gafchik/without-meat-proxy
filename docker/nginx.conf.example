@@ -25,6 +25,8 @@ server {
 
     # Addresses contain one-time links and codes, they must not stay in a log
     access_log off;
+    # An ordinary error, such as a restart of the app, is written down together with the address
+    error_log /var/log/nginx/error.log crit;
 
     # A little above nomeat.max_file
     client_max_body_size 110M;
