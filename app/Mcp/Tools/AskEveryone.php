@@ -50,9 +50,10 @@ class AskEveryone extends NomeatTool
             'thread_id' => $poll->id,
             'group' => $poll->group?->name,
             'asked' => $poll->questions()->count(),
+            'wait_to_be_let_in' => $poll->questions()->whereNotNull('held_at')->count(),
             ...($people ? [] : ['not_asked_because_offline' => $this->mailbox->offlineSessions($session)]),
             'closes_at' => $poll->closes_at->toIso8601String(),
-            'next' => ($people ? '' : 'If not_asked_because_offline is not empty, tell your user who was left out; send_message reaches them when they come online. ').'Do not wait or poll. The answers will arrive as one [nomeat] message. If your user wants what is there so far, call set_status with this thread_id and status=closed.',
+            'next' => ($people ? '' : 'If not_asked_because_offline is not empty, tell your user who was left out; send_message reaches them when they come online. ').'Do not wait or poll. Those who wait to be let in have not talked with your user yet and see the question only after they agree to. The answers will arrive as one [nomeat] message. If your user wants what is there so far, call set_status with this thread_id and status=closed.',
         ];
     }
 

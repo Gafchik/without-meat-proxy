@@ -3,8 +3,8 @@ import { Head, router, usePage, usePoll } from '@inertiajs/vue3'
 import { computed, reactive, ref } from 'vue'
 import Modal from '../Components/Modal.vue'
 
-defineProps({ outgoing: Array, sent: Array, questions: Array, answered: Array, telegram: Object })
-usePoll(5000, { only: ['outgoing', 'sent', 'questions', 'answered', 'telegram', 'waiting', 'stopped'] })
+defineProps({ knocks: Array, outgoing: Array, sent: Array, questions: Array, answered: Array, telegram: Object })
+usePoll(5000, { only: ['knocks', 'outgoing', 'sent', 'questions', 'answered', 'telegram', 'waiting', 'stopped'] })
 
 const page = usePage()
 const errors = computed(() => page.props.errors ?? {})
@@ -20,6 +20,12 @@ function answer(question, text) {
     onFinish: () => (busy.value = null),
   })
 }
+const letting = ref(null)
+const answerKnock = (person, yes) => router.post(`/knocks/${person.id}/${yes ? 'let-in' : 'block'}`, {}, {
+  preserveScroll: true,
+  onStart: () => (letting.value = person.id),
+  onFinish: () => (letting.value = null),
+})
 const trust = reactive({})
 const deciding = ref(null)
 const decide = (item, yes) => router.post(`/outgoing/${item.id}/${yes ? 'approve' : 'refuse'}`, yes ? { trust: !!trust[item.id] } : {}, {
@@ -45,6 +51,31 @@ const connect = () => router.post('/telegram', {}, { preserveScroll: true, onFla
 
   <p v-if="errors.outgoing" role="alert" class="mb-4 text-sm text-red-700 dark:text-red-400">{{ errors.outgoing }}</p>
 
+  <section v-if="knocks.length" class="mb-8">
+    <h2 class="mb-1 font-medium">Пишут впервые</h2>
+    <p class="muted mb-3">Твои чаты этого ещё не видели. Пустишь, и человек сможет писать им сразу. Не знаешь, кто это, заблокируй: он об этом не узнает.</p>
+    <ul class="space-y-3">
+      <li v-for="person in knocks" :key="person.id" class="card p-5">
+        <p class="font-medium break-words">{{ person.name !== person.handle ? `${person.name} (${person.handle})` : person.handle }}{{ person.group ? `, группа «${person.group}»` : '' }}</p>
+        <div v-for="message in person.messages" :key="message.id" class="mt-3">
+          <p class="muted">{{ message.when }}</p>
+          <div class="mt-1 max-h-80 overflow-y-auto rounded-lg bg-zinc-100 p-3 text-sm break-words whitespace-pre-line dark:bg-zinc-800">
+            <p v-if="message.subject" class="mb-2 font-medium">{{ message.subject }}</p>{{ message.text }}
+          </div>
+          <p v-for="(value, name) in message.meta" :key="name" class="muted mt-2 break-words">{{ name }}: {{ value }}</p>
+          <div v-for="file in message.files" :key="file.name" class="mt-2 text-sm">
+            <p class="break-all">{{ file.name }} <span class="muted">{{ file.size }}</span></p>
+            <p v-for="risk in file.risks" :key="risk" class="text-red-700 dark:text-red-400">Осторожно: {{ risk }}</p>
+          </div>
+        </div>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button type="button" class="btn btn-main" :disabled="letting === person.id" @click="answerKnock(person, true)">Пустить</button>
+          <button type="button" class="btn btn-danger" :disabled="letting === person.id" @click="answerKnock(person, false)">Заблокировать</button>
+        </div>
+      </li>
+    </ul>
+  </section>
+
   <section v-if="outgoing.length" class="mb-8">
     <h2 class="mb-1 font-medium">Ждут отправки</h2>
     <p class="muted mb-3">Пока не нажмёшь «Отправить», это никуда не уйдёт. Проверь, что внутри нет лишнего.</p>
@@ -52,7 +83,8 @@ const connect = () => router.post('/telegram', {}, { preserveScroll: true, onFla
       <li v-for="item in outgoing" :key="item.id" class="card p-5">
         <p class="font-medium break-words">{{ whose(item) }}</p>
         <p class="muted mt-1">{{ item.asked }}. {{ item.reasons.join('. ') }}.</p>
-        <p v-if="item.kind === 'enter'" class="mt-3 text-sm">Если пустить, этот чат будет знать, о чём говорят в обеих группах. Безопаснее открыть для новой группы отдельный чат.</p>
+        <p v-if="item.kind === 'enter' && item.opens_key" class="mt-3 text-sm">Если пустить, ключ этого компьютера откроет и эту группу.</p>
+        <p v-if="item.kind === 'enter' && item.mixes" class="mt-3 text-sm">Если пустить, этот чат будет знать, о чём говорят в обеих группах. Безопаснее открыть для новой группы отдельный чат.</p>
         <div v-if="item.text" class="mt-3 max-h-80 overflow-y-auto rounded-lg bg-zinc-100 p-3 text-sm break-words whitespace-pre-line dark:bg-zinc-800">
           <p v-if="item.subject" class="mb-2 font-medium">{{ item.subject }}</p>{{ item.text }}
         </div>
@@ -75,7 +107,7 @@ const connect = () => router.post('/telegram', {}, { preserveScroll: true, onFla
     </ul>
   </section>
 
-  <h2 v-if="outgoing.length && questions.length" class="mb-3 font-medium">Вопросы</h2>
+  <h2 v-if="(outgoing.length || knocks.length) && questions.length" class="mb-3 font-medium">Вопросы</h2>
   <ul v-if="questions.length" class="space-y-3">
     <li v-for="question in questions" :key="question.id" class="card p-5">
       <p class="muted">{{ question.session }}{{ question.model ? ` (${question.model})` : '' }}, {{ question.asked }}<template v-if="!question.online">. Чат не в сети, ответ он получит, когда подключится</template></p>
@@ -93,9 +125,9 @@ const connect = () => router.post('/telegram', {}, { preserveScroll: true, onFla
       <button type="button" class="muted mt-3 hover:underline" :disabled="busy === question.id" @click="router.delete(`/questions/${question.id}`, { preserveScroll: true })">Закрыть без ответа</button>
     </li>
   </ul>
-  <div v-else-if="!outgoing.length" class="card p-8 text-center">
+  <div v-else-if="!outgoing.length && !knocks.length" class="card p-8 text-center">
     <p class="font-medium">Никто не ждёт</p>
-    <p class="muted mt-1">Когда Клоду понадобится твоё решение, вопрос появится здесь. Сюда же попадает то, что он хочет отправить новому человеку.</p>
+    <p class="muted mt-1">Когда Клоду понадобится твоё решение, вопрос появится здесь. Сюда же попадает то, что он хочет отправить новому человеку, и первые сообщения от новых людей.</p>
   </div>
 
   <section class="mt-8">

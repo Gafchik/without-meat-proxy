@@ -64,7 +64,7 @@ try {
   step('без токена не пускает')
 
   // A hidden group with a password: B enters the way Claude does, and stays a stranger until then
-  artisan('tinker', `--execute=app(App\\Nomeat\\Groups::class)->create(App\\Models\\User::firstWhere('handle', '${A}'), '${G}', '${PASSWORD}', false);`)
+  artisan('tinker', `--execute=$a = App\\Models\\User::firstWhere('handle', '${A}'); app(App\\Nomeat\\SecondFactor::class)->set($a, app(App\\Nomeat\\SecondFactor::class)->newSecret()); app(App\\Nomeat\\Groups::class)->create(App\\Models\\User::firstWhere('handle', '${A}'), '${G}', '${PASSWORD}', false);`)
   const review = await join(a, 'ревью')
   await b('connect', { name: 'дежурный' })
   assert.ok((await a('send_message', { session: 'ревью', to: B, text: 'рано' })).error)
@@ -76,10 +76,16 @@ try {
   assert.match(held.status, /^WAITING FOR YOUR USER/)
   assert.deepEqual((await b('inbox', { session: 'дежурный' })).messages, [])
   artisan('tinker', `--execute=app(App\\Nomeat\\Outbox::class)->approve(App\\Models\\Outgoing::find(${held.request_id}));`)
+  // B has not talked to A yet: the AI learns who it is, and nothing they wrote
+  const door = (await b('inbox', { session: 'дежурный' })).messages
+  assert.equal(door.length, 1)
+  assert.equal(door[0].about_whom.text, `│ New person: ${A}`)
+  await b('ack', { session: 'дежурный', message_ids: [door[0].message_id] })
+  artisan('tinker', `--execute=app(App\\Nomeat\\Door::class)->letIn(App\\Models\\User::firstWhere('handle', '${B}'), App\\Models\\User::firstWhere('handle', '${A}'));`)
   assert.equal((await b('inbox', { session: 'дежурный' })).messages.length, 1)
   trust(A, B)
   trust(B, A)
-  step('новому человеку без кнопки ничего не ушло')
+  step('новому человеку без кнопки ничего не ушло, от нового без кнопки ничего не пришло')
   const duty = await join(b, 'дежурный')
   await until(() => duty.frames.length === 1, 'накопленное сообщение')
   step('накопленное приходит при подключении')
@@ -305,6 +311,7 @@ try {
     assert.ok(!(await c('join_group', { session: 'клод', group: G, password: PASSWORD })).error)
     const before = lines(ear).length + lines(ear2).length
     trust(A, C)
+    trust(C, A)
     await a('send_message', { session: 'ревью', to: C, text: 'без имени чата' })
     await until(() => lines(ear).length + lines(ear2).length === before + 1, 'сообщение без дежурного', 12000)
     assert.ok((await c('inbox', { session: 'клод' })).messages.some(m => m.data_from_sender?.text === '│ без имени чата'))

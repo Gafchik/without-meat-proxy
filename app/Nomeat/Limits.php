@@ -30,7 +30,7 @@ class Limits
         $answered = Message::where('sender_user_id', $to->id)->where('recipient_user_id', $from->id)->exists();
 
         // Questions to everyone have a limit of their own, and not everybody has something to say to them
-        if (! $answered && Message::where('sender_user_id', $from->id)->where('recipient_user_id', $to->id)->where('created_at', '>', $week)
+        if (! $answered && Message::withHeld()->where('sender_user_id', $from->id)->where('recipient_user_id', $to->id)->where('created_at', '>', $week)
             ->whereRelation('thread', 'kind', '!=', 'question')->count() >= config('nomeat.before_answer')) {
             throw new NomeatException("{$to->handle} has not answered any of the last ".config('nomeat.before_answer').' messages, so no more can be sent until they do. Tell your user.');
         }

@@ -33,6 +33,10 @@ class Contacts
     {
         Contact::updateOrCreate(['user_id' => $user->id, 'contact_id' => $other->id], ['trust' => $level]);
         $this->journal->add($user, 'trust_changed', ['person' => $other->handle, 'level' => $level]);
+
+        if ($level !== self::NEW) {
+            app(Door::class)->letIn($user, $other);
+        }
     }
 
     public function blocked(User $user, User $other): bool
@@ -44,6 +48,17 @@ class Contacts
     {
         Contact::updateOrCreate(['user_id' => $user->id, 'contact_id' => $other->id], ['blocked_at' => $block ? now() : null]);
         $this->journal->add($user, $block ? 'blocked' : 'unblocked', ['person' => $other->handle]);
+    }
+
+    /** Whether the first word of the other one may go straight to the chats of this person. */
+    public function hears(User $user, User $other): bool
+    {
+        return $this->of($user, $other)?->admitted_at !== null || $this->trust($user, $other) !== self::NEW;
+    }
+
+    public function admit(User $user, User $other): void
+    {
+        Contact::updateOrCreate(['user_id' => $user->id, 'contact_id' => $other->id], ['admitted_at' => now()]);
     }
 
     private function of(User $user, User $other): ?Contact

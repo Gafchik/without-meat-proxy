@@ -1,6 +1,6 @@
 {
   "name": "nomeat",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Connects Claude Code to nomeat with commands that live on your computer and do not come from the server. Asks before any file leaves.",
   "author": { "name": "Gafchik" },
   "repository": "https://github.com/Gafchik/without-meat-proxy",

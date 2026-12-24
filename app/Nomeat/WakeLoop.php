@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class WakeLoop
 {
-    public function __construct(private Mailbox $mailbox, private Presence $presence, private Keys $keys) {}
+    public function __construct(private Mailbox $mailbox, private Presence $presence, private Keys $keys, private Places $places) {}
 
     /**
      * For Monitor: every line it prints wakes Claude. The same for the whole life of the session key,
@@ -94,6 +94,7 @@ class WakeLoop
         }
 
         $this->presence->mark($session->id);
+        $this->places->moved($session);
 
         if ($session->last_seen_at === null || $session->last_seen_at->lt(now()->subMinute())) {
             $session->update(['last_seen_at' => now()]);

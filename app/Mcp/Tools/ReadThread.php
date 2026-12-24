@@ -26,7 +26,7 @@ class ReadThread extends NomeatTool
             'group' => $thread->group?->name,
             'kind' => $thread->kind,
             'status' => $thread->status,
-            'messages' => $thread->messages()->with('attachments')->latest('id')->limit(50)->get()->reverse()->values()->map($this->present(...)),
+            'messages' => $thread->allMessages()->with('attachments')->latest('id')->limit(50)->get()->reverse()->values()->map($this->present(...)),
         ];
     }
 

@@ -11,8 +11,9 @@ RUN npm run build
 FROM dunglas/frankenphp:1-php8.5@sha256:b4d48156eddb8f24b56b27f19d046745d2b27c7a576f2d762c31d02937361e93
 
 RUN install-php-extensions pdo_pgsql pcntl opcache zip intl
-# For the daily copy of the database, see backup.sh. The version has to be the one of the server
-RUN apt-get update && apt-get install -y --no-install-recommends age postgresql-client-17 && rm -rf /var/lib/apt/lists/*
+# For the daily copy of the database, see backup.sh. The version has to be the one of the server.
+# tesseract reads pictures, so that a key on a screenshot is noticed too, see Sight.php
+RUN apt-get update && apt-get install -y --no-install-recommends age postgresql-client-17 tesseract-ocr tesseract-ocr-rus && rm -rf /var/lib/apt/lists/*
 # The right to open ports below 1024 is not needed, and a container without privileges could not start with it
 RUN setcap -r /usr/local/bin/frankenphp
 COPY docker/php.ini /usr/local/etc/php/conf.d/nomeat.ini

@@ -27,7 +27,8 @@ services:
 
   app:
     <<: *server
-    mem_limit: 384m
+    # Reading a big screenshot takes a third of it, see Sight.php
+    mem_limit: 512m
 
   socket:
     <<: *server

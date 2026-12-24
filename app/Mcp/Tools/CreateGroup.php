@@ -45,6 +45,7 @@ class CreateGroup extends AdminTool
             'created' => $group->name,
             'has_password' => $group->password !== null,
             'hidden' => ! $group->listed,
+            'threads_are_deleted_after' => $group->keep_days ? "{$group->keep_days} days without messages; update_group with keep_days changes it" : 'never',
             'next' => 'This session is not in the group yet: offer join_group. People are invited with invite_to_group, or join with the name and the password.',
         ];
     }

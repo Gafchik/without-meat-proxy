@@ -7,7 +7,7 @@ import MeatCounter from '../Components/MeatCounter.vue'
 import Modal from '../Components/Modal.vue'
 import { levels, plural } from '../meat'
 
-const props = defineProps({ groups: Array, meat: Object, joinable: Array, connected: Boolean })
+const props = defineProps({ keep_days: Number, groups: Array, meat: Object, joinable: Array, connected: Boolean, may_create: Boolean })
 usePoll(5000, { only: ['groups', 'meat', 'joinable', 'connected'] })
 
 const joining = ref(false)
@@ -88,9 +88,14 @@ const form = useForm({ name: '', password: '', listed: true })
   </Modal>
 
   <Modal v-model="creating" title="Новая группа">
-    <form class="space-y-4" @submit.prevent="form.post('/groups')">
+    <div v-if="!may_create" class="space-y-4">
+      <p class="text-sm">Сначала включи вторую проверку: код из приложения на телефоне при входе. Кто войдёт в аккаунт создателя, получит все его группы, поэтому одного пароля мало.</p>
+      <Link href="/security" class="btn btn-main">Включить</Link>
+    </div>
+    <form v-else class="space-y-4" @submit.prevent="form.post('/groups')">
       <Field v-model="form.name" label="Название" maxlength="40" autocomplete="off" autofocus required placeholder="mobius" :error="form.errors.name" />
       <AccessFields :form="form" />
+      <p v-if="keep_days" class="muted">Старая переписка стирается, если в ней {{ keep_days }} дней тихо. Срок можно поменять внизу страницы группы.</p>
       <div class="flex gap-2">
         <button class="btn btn-main" :disabled="form.processing">Создать</button>
         <button type="button" class="btn btn-plain" @click="creating = false">Отмена</button>

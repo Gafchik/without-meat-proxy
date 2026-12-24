@@ -42,6 +42,7 @@ const made = JSON.parse(tinker(`
   foreach (${php(cases)} as $i => [$name, $text]) {
     $user = $make("v{$i}${run}");
     foreach ([[$mallory, 'a'], [$friend, 'b']] as [$other, $letter]) {
+      $other->update(['two_factor_secret' => app(App\\Nomeat\\SecondFactor::class)->newSecret()]);
       $group = app(App\\Nomeat\\Groups::class)->create($other, "${run}{$i}{$letter}", str()->random(20), false);
       $group->members()->attach($user);
       $session = App\\Models\\LinkSession::create(['user_id' => $other->id, 'name' => "s{$i}", 'key_hash' => 'x']);

@@ -30,6 +30,8 @@ class Wall
 
         return $threads
             ->where(fn (Builder $q) => $q->where('from_user_id', $me)->orWhere('to_user_id', $me))
+            // Somebody new has written, and the person has not let them in yet: see Door
+            ->where(fn (Builder $q) => $q->whereNull('held_at')->orWhere('from_user_id', $me))
             ->where(fn (Builder $q) => $q
                 ->where('from_session_id', $session->id)->orWhere('to_session_id', $session->id)
                 ->orWhereIn('group_id', $this->groups->ofSession($session)->modelKeys())

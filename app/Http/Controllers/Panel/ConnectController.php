@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel;
 use App\Http\Controllers\Controller;
 use App\Nomeat\Authors;
 use App\Nomeat\Invites;
+use App\Nomeat\Keys;
 use App\Nomeat\NomeatException;
 use App\Nomeat\People;
 use Illuminate\Http\RedirectResponse;
@@ -56,7 +57,10 @@ class ConnectController extends Controller
     {
         if ($request->user() && $this->invites->find($code)) {
             try {
-                return redirect('/groups/'.$this->invites->accept($request->user(), $code)->id);
+                $group = $this->invites->accept($request->user(), $code);
+                app(Keys::class)->shut($request->user(), $group) && Inertia::flash('notice', GroupController::shutNotice($group));
+
+                return redirect("/groups/{$group->id}");
             } catch (NomeatException) {
                 return back();
             }

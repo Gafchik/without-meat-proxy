@@ -48,6 +48,12 @@ class SecretScanner
         return $this->plain($text, $isText) ?? ($isText ? $this->encoded($text) : null);
     }
 
+    /** Letters are misread and long keys fall apart, so here their beginnings are enough. */
+    public function onPicture(string $text): ?string
+    {
+        return $this->find($text) ?? (preg_match('/\bgh[pousr]_\w{4}|github_pat_|glpat-|\bAKIA\w{6}|\bsk-(ant|proj|or)\b|\bxox[abeprs]-|\beyJ\w{12}|PRIVATE KEY-|\bsk_live|\bAIza\w{8}/', $text) === 1 ? 'the beginning of a key' : null);
+    }
+
     /** A file that is a secret as a whole, judged by its name. */
     public function inName(string $name): ?string
     {

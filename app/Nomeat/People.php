@@ -139,7 +139,7 @@ class People
     }
 
     /** For one's own next computer the other keys go on working; for somebody being set up a lost key should not. */
-    public function newLink(User $by, User $user, ?Group $group = null, bool $only = false): string
+    public function newLink(User $by, User $user, ?Group $group = null, bool $all = false): string
     {
         if (! $user->is($by)) {
             $this->keys->revoke($user);
@@ -147,22 +147,25 @@ class People
 
         $this->journal->add($by, 'link_created', $user->is($by) ? [] : ['for' => $user->handle]);
 
+        // One group unless its person asked for more. Whoever was added gets a key for the groups they were added to
+        $only = $user->is($by) ? ($all || $group === null ? [] : [$group->id]) : $user->groups()->pluck('groups.id')->all();
+
         return $this->connectLink($user, $group, $only);
     }
 
     /**
      * One-time link that connects nomeat. A newer link replaces the older one.
      *
-     * @param  bool  $only  the key will open only this group
+     * @param  list<int>  $only  the key will open only these groups; empty: all
      */
-    public function connectLink(User $user, ?Group $group = null, bool $only = false): string
+    public function connectLink(User $user, ?Group $group = null, array $only = []): string
     {
         $code = Str::random(48);
         $until = now()->addHours(config('nomeat.setup_hours'));
         Cache::put($this->linkKey($code), $user->id, $until);
         Cache::put($this->latestKey($user), $this->linkKey($code), $until);
         Cache::put($this->linkKey($code).':group', $group?->id, $until);
-        Cache::put($this->linkKey($code).':only', $only && $group !== null, $until);
+        Cache::put($this->linkKey($code).':only', $only, $until);
 
         return url("/connect/{$code}");
     }
@@ -184,15 +187,17 @@ class People
     public function useLink(string $code, ?string $device = null): ?string
     {
         $user = $this->linkOwner($code);
-        $only = Cache::get($this->linkKey($code).':only', false);
-        $group = $this->linkGroup($code);
+        $only = Cache::get($this->linkKey($code).':only', []);
+        // Links made before the update keep true here
+        $only = is_array($only) ? $only : ($only ? [Cache::get($this->linkKey($code).':group')] : []);
+        $open = $only === [] ? null : $user?->groups()->whereKey($only)->pluck('groups.id')->all();
 
-        // The person has left the group meanwhile: a limited key must not turn into an unlimited one
-        if (! $user || ($only && ! $group) || Cache::pull($this->linkKey($code)) === null) {
+        // The person has left the groups meanwhile: a limited key must not turn into an unlimited one
+        if (! $user || $open === [] || Cache::pull($this->linkKey($code)) === null) {
             return null;
         }
 
-        return $this->keys->issue($user, $device, $only ? [$group->id] : null);
+        return $this->keys->issue($user, $device, $open);
     }
 
     public function forgetLinks(User $user): void

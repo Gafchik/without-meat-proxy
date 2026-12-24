@@ -102,7 +102,7 @@ class Invites
                 $this->access->firstPassword($user, $password);
             }
 
-            $key = $this->keys->issue($user, $device);
+            $key = $this->keys->issue($user, $device, [$group->id]);
             Cache::forget($this->key($code));
             Cache::put($this->key($code).':used', $user->id, now()->addHours(config('nomeat.setup_hours')));
 
@@ -127,7 +127,7 @@ class Invites
 
         $this->keys->revoke($user);
 
-        return $this->keys->issue($user, $device);
+        return $this->keys->issue($user, $device, $user->groups()->pluck('groups.id')->all() ?: null);
     }
 
     private function unfinished(string $code): ?User

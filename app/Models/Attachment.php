@@ -24,7 +24,7 @@ class Attachment extends Model
 
     public function message(): BelongsTo
     {
-        return $this->belongsTo(Message::class);
+        return $this->belongsTo(Message::class)->withoutGlobalScope(Message::LET_IN);
     }
 
     public function path(): string

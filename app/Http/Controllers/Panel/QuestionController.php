@@ -9,6 +9,7 @@ use App\Models\Outgoing;
 use App\Models\Question;
 use App\Models\User;
 use App\Nomeat\Contacts;
+use App\Nomeat\Door;
 use App\Nomeat\Erasure;
 use App\Nomeat\Files;
 use App\Nomeat\NomeatException;
@@ -19,6 +20,7 @@ use App\Nomeat\Signatures;
 use App\Nomeat\Telegram;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -28,7 +30,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /** Decisions the signed-in person's own Claudes are waiting for. */
 class QuestionController extends Controller
 {
-    public function index(Request $request, Questions $questions, Outbox $outbox, Files $files, Signatures $signatures, Telegram $telegram, Presence $presence): Response
+    public function index(Request $request, Questions $questions, Outbox $outbox, Files $files, Signatures $signatures, Telegram $telegram, Presence $presence, Door $door): Response
     {
         $present = fn (Question $question) => [
             'id' => $question->id,
@@ -42,6 +44,20 @@ class QuestionController extends Controller
         ];
 
         return Inertia::render('Questions', [
+            'knocks' => fn () => $door->waiting($request->user())->map(fn (Collection $messages, int $id) => [
+                'id' => $id,
+                'handle' => ($from = User::findOrFail($id))->handle,
+                'name' => $signatures->seenBy($request->user(), $from),
+                'group' => $messages->first()->thread->group?->name,
+                'messages' => $messages->map(fn (Message $message) => [
+                    'id' => $message->id,
+                    'subject' => $message->thread->subject,
+                    'text' => $message->body,
+                    'meta' => (object) ($message->meta ?? []),
+                    'when' => $message->created_at->diffForHumans(),
+                    'files' => $message->attachments->whereNull('purged_at')->map(fn (Attachment $file) => ['name' => $file->name, 'size' => Number::fileSize($file->size, maxPrecision: 1), 'risks' => $files->risks($file)])->values(),
+                ]),
+            ])->values(),
             'outgoing' => fn () => $outbox->open($request->user())->get()->map(fn (Outgoing $outgoing) => [
                 'id' => $outgoing->id,
                 'kind' => $outgoing->kind,
@@ -54,6 +70,8 @@ class QuestionController extends Controller
                 'text' => $outgoing->payload['body'] ?? null,
                 'meta' => (object) ($outgoing->payload['meta'] ?? []),
                 'reasons' => array_map(fn (string $code) => Outbox::REASONS[$code][0] ?? $code, $outgoing->reasons),
+                'opens_key' => in_array('key', $outgoing->reasons, true),
+                'mixes' => in_array('group', $outgoing->reasons, true),
                 'can_trust' => in_array('new_person', $outgoing->reasons, true) && $outgoing->recipient !== null,
                 'asked' => $outgoing->created_at->diffForHumans(),
                 'files' => $outgoing->files->map(fn (Attachment $file) => [
@@ -61,7 +79,7 @@ class QuestionController extends Controller
                     'image' => $files->imageType($file) !== null, 'url' => "/outgoing/{$outgoing->id}/files/{$file->id}",
                 ]),
             ]),
-            'sent' => fn () => Message::with('attachments', 'thread')->where('sender_user_id', $request->user()->id)->where('recipient_user_id', '!=', $request->user()->id)
+            'sent' => fn () => Message::withHeld()->with('attachments', 'thread')->where('sender_user_id', $request->user()->id)->where('recipient_user_id', '!=', $request->user()->id)
                 ->where('created_at', '>', now()->subDays(7))->whereNull('recalled_at')->latest('id')->limit(20)->get()
                 ->map(fn (Message $message) => [
                     'id' => $message->id,
@@ -94,6 +112,28 @@ class QuestionController extends Controller
         $questions->close(Question::where('user_id', $request->user()->id)->findOrFail($id));
 
         return back();
+    }
+
+    /** The only way in for somebody new, together with the button in Telegram. */
+    public function letIn(Request $request, int $id, Door $door): RedirectResponse
+    {
+        $door->letIn($request->user(), $this->knocking($request, $id, $door));
+
+        return back();
+    }
+
+    public function turnAway(Request $request, int $id, Door $door, Contacts $contacts): RedirectResponse
+    {
+        $contacts->block($request->user(), $this->knocking($request, $id, $door), true);
+
+        return back();
+    }
+
+    private function knocking(Request $request, int $id, Door $door): User
+    {
+        abort_unless($door->waiting($request->user())->has($id), 404);
+
+        return User::findOrFail($id);
     }
 
     /** The only way out for what waits, together with the button in Telegram. */

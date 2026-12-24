@@ -24,6 +24,7 @@ use App\Mcp\Tools\SecurityOverview;
 use App\Mcp\Tools\SendMessage;
 use App\Mcp\Tools\SetStatus;
 use App\Models\Group;
+use App\Models\Key;
 use App\Models\LinkSession;
 use App\Models\Message;
 use App\Models\Outgoing;
@@ -209,9 +210,9 @@ class WallTest extends TestCase
         $this->assertNotSame($first, $start());
     }
 
-    public function test_a_key_can_be_limited_to_one_group(): void
+    public function test_a_key_opens_one_group_until_its_person_opens_more(): void
     {
-        $this->as($this->vlad)->post('/groups/'.Group::firstWhere('name', 'fun')->id.'/connect', ['only' => true]);
+        $this->as($this->vlad)->post('/groups/'.Group::firstWhere('name', 'fun')->id.'/connect');
         $link = session('inertia.flash_data')['secret']['text'];
         $key = $this->post("{$link}/key")->assertOk()->getContent();
         $call = function (string $tool, array $args) use ($key) {
@@ -225,9 +226,35 @@ class WallTest extends TestCase
             $this->assertTrue($call($tool, $args)['isError'], $tool);
         }
         $this->assertFalse($call('connect', ['name' => 'new', 'model' => 'Claude'])['isError']);
-        $this->assertStringContainsString('limited', $call('join_group', ['session' => 'new', 'group' => 'bank'])['content'][0]['text']);
+        // Writing to somebody is not a way in either
+        $this->assertTrue($call('send_message', ['session' => 'new', 'to' => 'olga', 'text' => 'x'])['isError']);
         $this->assertFalse($call('join_group', ['session' => 'new', 'group' => 'fun'])['isError']);
         $this->assertFalse($call('send_message', ['session' => 'new', 'to' => 'evil', 'text' => 'x'])['isError']);
+
+        // One more group only after a press
+        $this->assertFalse($call('connect', ['name' => 'loans'])['isError']);
+        $this->assertStringContainsString('WAITING FOR YOUR USER', $call('join_group', ['session' => 'loans', 'group' => 'bank'])['content'][0]['text']);
+        $this->assertTrue($call('send_message', ['session' => 'loans', 'to' => 'olga', 'text' => 'x'])['isError']);
+        $this->assertSame(['key'], Outgoing::sole()->reasons);
+        app(Outbox::class)->approve(Outgoing::sole());
+        $this->assertFalse($call('send_message', ['session' => 'loans', 'to' => 'olga', 'text' => 'x'])['isError']);
+        $this->assertFalse($call('connect', ['name' => 'дежурный'])['isError']);
+
+        // Or everything at once, on the site
+        $id = Key::sole()->id;
+        app(Keys::class)->issue($this->evil, 'x', [1]);
+        $this->flushHeaders()->as($this->evil)->post("/security/keys/{$id}/open")->assertNotFound();
+        $this->as($this->vlad)->post("/security/keys/{$id}/open")->assertRedirect();
+        $this->assertNull(Key::find($id)->group_ids);
+    }
+
+    public function test_a_limit_that_nobody_could_lift_does_not_hold(): void
+    {
+        $this->vlad->forceFill(['password' => null])->save();
+        auth()->forgetGuards();
+        $token = app(Keys::class)->issue($this->vlad, 'x', [Group::firstWhere('name', 'fun')->id]);
+        $this->withToken($token)->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'panel_access', 'arguments' => (object) []]])
+            ->assertOk()->assertSee('setup');
     }
 
     public function test_every_group_sees_its_own_description(): void

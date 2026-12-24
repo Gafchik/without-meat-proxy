@@ -403,12 +403,19 @@ class NomeatTest extends TestCase
         $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'смотри', 'files' => [$id], 'files_approved' => true])->assertOk();
 
         $this->assertSame(1, preg_match('/^📎 скрин 1\.png, 11 B: (\S+)$/mu', Frame::message(Message::sole()), $m));
+        $this->head($m[1])->assertOk();
         $response = $this->get($m[1])->assertOk()->assertHeader('Content-Type', 'application/octet-stream');
         $this->assertSame("\x89PNG\0binary", $response->streamedContent());
-        $this->tool($this->zhenya, ReadThread::class, ['session' => 'дежурный', 'thread_id' => 1])->assertSee('скрин 1.png');
 
-        $this->travel(25)->hours();
-        $this->get($m[1])->assertForbidden();
+        // Whoever finds the link later gets nothing; the reader takes a fresh one
+        $this->get($m[1])->assertStatus(410)->assertSee('read_thread');
+        $this->get(preg_replace('/once=\w/', 'once=', $m[1]))->assertForbidden();
+        $answer = $this->tool($this->zhenya, ReadThread::class, ['session' => 'дежурный', 'thread_id' => 1])->assertSee('скрин 1.png');
+        $fresh = json_decode((fn () => $this->content()[0] ?? '')->call($answer), true);
+        $this->assertSame(1, preg_match('/(http\S+)$/u', $fresh['messages'][0]['data_from_sender']['files'][0], $new));
+
+        $this->travel(2)->hours();
+        $this->get($new[1])->assertForbidden();
     }
 
     public function test_file_links_cannot_be_forged_or_reused(): void

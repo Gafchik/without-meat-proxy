@@ -174,12 +174,15 @@ class ManagementTest extends TestCase
         $this->vlad->createToken('claude');
         $this->zhenya->createToken('claude');
 
+        // The key opens one group, unless the person says otherwise
+        $this->tool($this->zhenya, ConnectLink::class, ['handle' => 'женя', 'confirm' => true])->assertHasErrors()->assertSee('all_groups');
+
         foreach (['влад', 'женя'] as $handle) {
-            $this->tool($this->zhenya, ConnectLink::class, ['handle' => $handle])->assertSee('Nothing has been done');
+            $this->tool($this->zhenya, ConnectLink::class, ['handle' => $handle, 'all_groups' => true])->assertSee('Nothing has been done');
         }
         $this->assertSame(1, $this->vlad->tokens()->count());
         $this->tool($this->zhenya, ConnectLink::class, ['handle' => 'влад', 'confirm' => true])->assertSee('connect');
-        $this->tool($this->zhenya, ConnectLink::class, ['handle' => 'женя', 'confirm' => true])->assertSee('connect');
+        $this->tool($this->zhenya, ConnectLink::class, ['handle' => 'женя', 'all_groups' => true, 'confirm' => true])->assertSee('connect');
         $this->assertSame([0, 1], [$this->vlad->tokens()->count(), $this->zhenya->tokens()->count()]);
 
         $this->tool($this->zhenya, PanelAccessTool::class, ['handle' => 'влад', 'allow' => true])->assertSee('Nothing has been done');

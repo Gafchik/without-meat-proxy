@@ -113,7 +113,7 @@ download() {
     folder=$(mktemp -d "${TMPDIR:-/tmp}/nomeat-XXXXXX")
     name=$(printf '%s' "${2:-file}" | sed 's|.*/||' | tr -d '\000-\037')
     case $name in '' | .*) name="file$name" ;; esac
-    curl -fsS -m 600 --max-filesize 120000000 -o "$folder/$name" "$1" || fail "the file did not arrive: the link is old, or its sender took it back. read_thread gives a fresh link"
+    curl -fsS -m 600 --max-filesize 120000000 -o "$folder/$name" "$1" || fail "the file did not arrive: the link is old or was already used, or its sender took the file back. read_thread gives a fresh link"
     echo "$folder/$name"
 }
 

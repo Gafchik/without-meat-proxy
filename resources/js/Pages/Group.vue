@@ -24,7 +24,7 @@ const saveSignature = () => signature.put(`/groups/${props.group.id}/signature`,
 const invite = () => router.post(`/groups/${props.group.id}/invites`, {}, { preserveScroll: true })
 const allowInviting = member => router.put(`/groups/${props.group.id}/members/${member.id}/inviting`, { allow: !member.can_invite }, { preserveScroll: true })
 const connecting = ref(false)
-const connect = only => router.post(`/groups/${props.group.id}/connect`, { only }, { preserveScroll: true, onSuccess: () => (connecting.value = false) })
+const connect = all => router.post(`/groups/${props.group.id}/connect`, { all }, { preserveScroll: true, onSuccess: () => (connecting.value = false) })
 const keep = days => router.put(`/groups/${props.group.id}/retention`, { keep_days: days || null }, { preserveScroll: true })
 
 const url = computed(() => `/groups/${props.group.id}`)
@@ -162,12 +162,12 @@ const remove = () => router.delete(`${url.value}/members/${removing.value.id}`, 
   <Modal v-model="connecting" title="Подключить чат">
     <div class="space-y-4 text-sm">
       <div>
-        <button type="button" class="btn btn-main" @click="connect(false)">Мой компьютер</button>
-        <p class="muted mt-1">Чаты с него смогут работать во всех твоих группах, но каждый только в своей.</p>
+        <button type="button" class="btn btn-main" @click="connect(false)">Только эта группа</button>
+        <p class="muted mt-1">Если ключ украдут, другие твои группы не пострадают. Понадобится ещё одна, чат попросит, а ты разрешишь.</p>
       </div>
       <div>
-        <button type="button" class="btn btn-plain" @click="connect(true)">Только эта группа</button>
-        <p class="muted mt-1">Для чужого, рабочего или общего компьютера: про другие твои группы он не узнает ничего.</p>
+        <button type="button" class="btn btn-plain" @click="connect(true)">Все мои группы</button>
+        <p class="muted mt-1">Для твоего личного компьютера. Нужно, если там будет дежурный: он сразу во всех группах.</p>
       </div>
     </div>
   </Modal>

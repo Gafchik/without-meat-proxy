@@ -56,6 +56,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/questions', [QuestionController::class, 'index']);
     Route::post('/questions/{id}/answer', [QuestionController::class, 'answer']);
     Route::delete('/questions/{id}', [QuestionController::class, 'close']);
+    Route::post('/knocks/{id}/let-in', [QuestionController::class, 'letIn']);
+    Route::post('/knocks/{id}/block', [QuestionController::class, 'turnAway']);
     Route::post('/outgoing/{id}/approve', [QuestionController::class, 'approve']);
     Route::post('/outgoing/{id}/refuse', [QuestionController::class, 'refuse']);
     Route::get('/outgoing/{id}/files/{fileId}', [QuestionController::class, 'file'])->where('fileId', '[0-9a-z]{26}');
@@ -71,6 +73,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::delete('/security/stop', [SecurityController::class, 'resume']);
     Route::put('/security/presence', [SecurityController::class, 'presence']);
     Route::delete('/security/account', [SecurityController::class, 'deleteAccount']);
+    Route::post('/security/keys/{id}/open', [SecurityController::class, 'openKey']);
+    Route::post('/security/places/{id}/allow', [SecurityController::class, 'allowPlace']);
     Route::delete('/security/keys', [SecurityController::class, 'revokeKeys']);
     Route::delete('/security/keys/{id}', [SecurityController::class, 'revokeKey']);
     Route::put('/security/password', [SecurityController::class, 'changePassword']);

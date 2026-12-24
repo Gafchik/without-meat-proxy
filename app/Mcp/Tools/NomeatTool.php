@@ -17,6 +17,7 @@ use App\Nomeat\Listening;
 use App\Nomeat\Mailbox;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Outbox;
+use App\Nomeat\Places;
 use App\Nomeat\Presence;
 use App\Nomeat\Repeats;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -63,8 +64,11 @@ abstract class NomeatTool extends Tool
     {
         $user = $request->user();
 
-        if (! $this->limited && app(Keys::class)->current($user)?->group_ids !== null) {
-            throw new NomeatException('The key of this computer is limited to some groups, so it only reads and writes messages there. Your user does this on the site, or in a chat on a computer whose key is not limited.');
+        $key = app(Keys::class)->current($user);
+        $key && app(Places::class)->check($key, $user);
+
+        if (! $this->limited && app(Keys::class)->limits($user) !== null) {
+            throw new NomeatException('The key of this computer opens only some groups of your user, so it only reads and writes messages there. Your user does this on the site, or opens all groups for this key on the page «Безопасность» with «Открыть все группы».');
         }
 
         $run = fn () => $this->run($request, $user);
@@ -100,6 +104,10 @@ abstract class NomeatTool extends Tool
     /** Tells the sender when nobody is there to read the message now, but never more than list_peers shows. */
     protected function delivery(Message $message, string $online = 'Sent.'): string
     {
+        if ($message->held_at !== null) {
+            return 'Saved. That person has not talked with your user yet, so their AI gets it only after they press «Пустить». Tell your user once, and do not send it again: the server has already told that person.';
+        }
+
         $session = $message->recipient_session_id ? LinkSession::with('user')->find($message->recipient_session_id) : null;
 
         if ($session === null) {
@@ -233,8 +241,10 @@ abstract class NomeatTool extends Tool
             'from_human' => $message->from_human,
             'sent_at' => $message->created_at->toIso8601String(),
             // Everything somebody else wrote is in here and nowhere else, each line quoted
-            $this->isAnswer($message) ? 'answer_of_your_own_user' : 'data_from_sender' => $message->recalled_at !== null ? 'The sender took this message back.' : array_filter([
-                'read_as' => $this->isAnswer($message) ? null : self::DATA,
+            match ($message->thread->kind) {
+                'answer' => 'answer_of_your_own_user', 'notice' => 'about_whom', default => 'data_from_sender'
+            } => $message->recalled_at !== null ? 'The sender took this message back.' : array_filter([
+                'read_as' => in_array($message->thread->kind, ['answer', 'notice'], true) ? null : self::DATA,
                 'text' => $this->quote($message->body),
                 ...array_map(fn ($value) => $this->quote((string) $value), $message->meta ?? []),
                 'files' => app(Files::class)->describe($message, request()->user() ?? User::find($message->recipient_user_id)) ?: null,
@@ -253,6 +263,7 @@ abstract class NomeatTool extends Tool
     {
         return match (true) {
             $this->isAnswer($message) => 'your own user, signed in',
+            $message->thread->kind === 'notice' => 'the server',
             $message->thread->kind === 'poll' => 'the server, with what others answered to your question to everyone',
             $message->sender_user_id === $message->recipient_user_id => 'another session of your user',
             default => 'an AI of a person',

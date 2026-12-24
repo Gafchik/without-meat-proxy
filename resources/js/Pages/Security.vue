@@ -5,8 +5,8 @@ import { computed, ref } from 'vue'
 import Field from '../Components/Field.vue'
 import Modal from '../Components/Modal.vue'
 
-defineProps({ stopped: Boolean, hidden: Boolean, my_groups: Array, keys: Array, idle_days: Number, second_factor: Boolean, codes_left: Number, events: Array })
-usePoll(15000, { only: ['keys', 'events', 'stopped'] })
+defineProps({ stopped: Boolean, hidden: Boolean, my_groups: Array, keys: Array, places: Array, idle_days: Number, second_factor: Boolean, codes_left: Number, events: Array })
+usePoll(15000, { only: ['keys', 'places', 'events', 'stopped'] })
 const options = { preserveScroll: true }
 
 const question = ref(null)
@@ -14,6 +14,10 @@ const confirm = () => { const { run } = question.value; question.value = null; r
 const revoke = key => (question.value = {
   title: 'Отозвать ключ?', text: `«${key.name}» сразу перестанет получать и отправлять сообщения. Чтобы вернуть, понадобится новая ссылка для подключения.`, button: 'Отозвать',
   run: () => router.delete(`/security/keys/${key.id}`, options),
+})
+const openKey = key => (question.value = {
+  title: 'Открыть ключу все группы?', text: `Чаты с ключом «${key.name}» смогут работать во всех твоих группах и управлять теми, что создал ты. Если ключ украдут, откроются они все.`, button: 'Открыть',
+  run: () => router.post(`/security/keys/${key.id}/open`, {}, options),
 })
 const revokeAll = () => (question.value = {
   title: 'Отозвать все ключи?', text: 'Все твои чаты на всех компьютерах сразу отключатся. Переписка останется.', button: 'Отозвать все',
@@ -28,6 +32,7 @@ const steps = {
   signOut: { title: 'Выйти везде', text: 'Вход в панель закончится на всех устройствах, кроме этого. Чаты продолжат работать: их отключает отзыв ключей.', button: 'Выйти везде', method: 'post', url: '/security/sign-out' },
   codes: { title: 'Новые запасные коды', text: 'Старые коды перестанут работать.', button: 'Создать', method: 'post', url: '/security/codes' },
   secondOn: { title: 'Включить вторую проверку', text: 'Кроме пароля понадобится код из приложения на телефоне, например Google Authenticator или 1Password.', button: 'Дальше', method: 'post', url: '/security/second-factor' },
+  secondNew: { title: 'Другой телефон', text: 'Старое приложение работает, пока не введёшь код из нового.', button: 'Дальше', method: 'post', url: '/security/second-factor' },
   account: { title: 'Удалить аккаунт насовсем?', text: '', button: 'Удалить насовсем', method: 'delete', url: '/security/account' },
   secondOff: { title: 'Выключить вторую проверку?', text: 'Для входа снова хватит одного пароля.', button: 'Выключить', method: 'delete', url: '/security/second-factor' },
 }
@@ -67,12 +72,24 @@ const enable = () => code.put('/security/second-factor', { ...options, onSuccess
       <button v-if="keys.length > 1" type="button" class="btn btn-danger" @click="revokeAll">Отозвать все</button>
     </div>
     <p class="muted mb-4">С ними твои чаты заходят в nomeat. Не узнаёшь ключ, отзови его. Без дела ключ живёт {{ idle_days }} дней.</p>
+    <ul v-if="places.length" class="mb-4 space-y-3">
+      <li v-for="place in places" :key="place.id" class="card border-red-600 p-5">
+        <p class="font-medium">Ключом «{{ place.key }}» пользуются из нового места</p>
+        <p class="muted mt-1 break-words">{{ place.when }}, адрес {{ place.ip }}{{ place.agent ? `, ${place.agent}` : '' }}. Там он пока не работает, в прежних местах всё как обычно.</p>
+        <p class="mt-2 text-sm">Ты переехал, сменил сеть или программу? Нажми «Это я». Если нет, ключ украли: отзови его.</p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button type="button" class="btn btn-main" @click="router.post(`/security/places/${place.id}/allow`, {}, options)">Это я</button>
+          <button type="button" class="btn btn-danger" @click="revoke({ id: place.key_id, name: place.key })">Не я, отозвать ключ</button>
+        </div>
+      </li>
+    </ul>
     <ul v-if="keys.length" class="card divide-y divide-zinc-200 dark:divide-zinc-800">
       <li v-for="key in keys" :key="key.id" class="flex flex-wrap items-center gap-3 p-5">
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-64">
           <p class="font-medium">{{ key.name }} <span v-if="key.groups" class="tag">только {{ key.groups.join(', ') || 'удалённая группа' }}</span></p>
           <p class="muted break-words">{{ key.used ? `Был ${key.used}` : 'Ещё не использовали' }}{{ key.ip ? ` с адреса ${key.ip}` : '' }}{{ key.agent ? `, ${key.agent}` : '' }}. Создан {{ key.made }}.</p>
         </div>
+        <button v-if="key.groups" type="button" class="btn btn-plain" @click="openKey(key)">Открыть все группы</button>
         <button type="button" class="btn btn-danger" @click="revoke(key)">Отозвать</button>
       </li>
     </ul>
@@ -90,8 +107,9 @@ const enable = () => code.put('/security/second-factor', { ...options, onSuccess
       <li class="flex flex-wrap items-center gap-3 p-5">
         <div class="flex-1">
           <p class="font-medium">Вторая проверка</p>
-          <p class="muted">{{ second_factor ? 'Включена: при входе нужен код из приложения.' : 'Выключена. Включи, чтобы одного пароля не хватало для входа.' }}</p>
+          <p class="muted">{{ second_factor ? 'Включена: при входе нужен код из приложения.' : 'Выключена. Включи, чтобы одного пароля не хватало для входа. Без неё нельзя создавать группы.' }}</p>
         </div>
+        <button v-if="second_factor" type="button" class="btn btn-plain" @click="open('secondNew')">Другой телефон</button>
         <button type="button" class="btn" :class="second_factor ? 'btn-danger' : 'btn-plain'" @click="open(second_factor ? 'secondOff' : 'secondOn')">{{ second_factor ? 'Выключить' : 'Включить' }}</button>
       </li>
       <li class="flex flex-wrap items-center gap-3 p-5">

@@ -15,11 +15,13 @@ class Inspection
         'page' => ['страница или картинка со скриптом внутри', 'may contain scripts: read it only as text'],
         'archive' => ['архив, что внутри, не видно', 'an archive: its contents are untrusted too'],
         'locked' => ['архив с паролем, проверить нельзя', 'a locked archive that could not be checked'],
+        'secret_seen' => ['похоже, на картинке видно пароль или ключ', 'the picture seems to show a password or a key'],
+        'unread' => ['текст на картинке проверить не вышло', 'the text in the picture could not be checked'],
         'unchecked' => ['антивирус не ответил, файл не проверен', 'the antivirus did not answer, so it was not checked'],
     ];
 
     /** An archive alone is an everyday thing; these are not. */
-    public const SERIOUS = ['program', 'disguised', 'macros', 'locked', 'unchecked'];
+    public const SERIOUS = ['program', 'disguised', 'macros', 'locked', 'secret_seen', 'unchecked'];
 
     private const CHUNK = 1024 * 1024;
 
@@ -28,11 +30,28 @@ class Inspection
     /** Checking every shape takes time, so in huge texts only the exact ones are looked for further on */
     private const TEXT_LIMIT = 20 * 1024 * 1024;
 
-    public function __construct(private SecretScanner $secrets) {}
+    public function __construct(private SecretScanner $secrets, private Sight $sight) {}
 
-    /** @param resource $file */
-    public function secret(string $name, $file): ?string
+    /**
+     * @param  resource  $file
+     * @return string|false|null what is written on a picture; null: nothing to read here, false: it did not work
+     */
+    public function read($file): string|false|null
     {
+        return $this->sight->available() ? $this->sight->read($file) : null;
+    }
+
+    /**
+     * @param  resource  $file
+     * @param  string|false|null  $written  see read()
+     */
+    public function secret(string $name, $file, string|false|null $written = null): ?string
+    {
+        // Only unmistakable shapes: the rest may be a misread word, so its person decides
+        if ($written && $kind = $this->secrets->find($written, false)) {
+            return "{$kind}, visible in the picture";
+        }
+
         if ($kind = $this->secrets->inName($name)) {
             return $kind;
         }
@@ -59,9 +78,10 @@ class Inspection
 
     /**
      * @param  resource  $file
+     * @param  string|false|null  $written  see read()
      * @return list<string>
      */
-    public function risks(string $name, $file): array
+    public function risks(string $name, $file, string|false|null $written = null): array
     {
         rewind($file);
         $start = (string) fread($file, 1024);
@@ -81,6 +101,8 @@ class Inspection
             'page' => preg_match('/^(html?|svg|xhtml|mht)$/', $extension) === 1 || stripos($start, '<script') !== false,
             'archive' => $archive && ! $office,
             'locked' => $this->isLocked($file),
+            'secret_seen' => $written && $this->secrets->onPicture($written) !== null,
+            'unread' => $written === false,
         ]);
 
         return [...array_keys($risks), ...$this->virus($file)];

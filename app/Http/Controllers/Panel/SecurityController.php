@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Panel;
 use App\Http\Controllers\Controller;
 use App\Models\Group;
 use App\Models\Key;
+use App\Models\KeyPlace;
 use App\Models\SecurityEvent;
 use App\Nomeat\Emergency;
 use App\Nomeat\Erasure;
 use App\Nomeat\Journal;
 use App\Nomeat\Keys;
 use App\Nomeat\PanelAccess;
+use App\Nomeat\Places;
 use App\Nomeat\SecondFactor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +27,7 @@ class SecurityController extends Controller
 {
     private const NEW_SECRET = 'nomeat.second_factor';
 
-    public function __construct(private Keys $keys, private SecondFactor $second, private Journal $journal) {}
+    public function __construct(private Keys $keys, private SecondFactor $second, private Journal $journal, private Places $places) {}
 
     public function index(Request $request): Response
     {
@@ -40,6 +42,9 @@ class SecurityController extends Controller
                 'groups' => $key->group_ids === null ? null : $me->groups()->whereKey($key->group_ids)->orderBy('name')->pluck('name'),
                 'used' => $key->last_used_at?->diffForHumans(),
                 'made' => $key->created_at->diffForHumans(),
+            ]),
+            'places' => fn () => $this->places->waiting($me)->get()->map(fn (KeyPlace $place) => [
+                'id' => $place->id, 'key_id' => $place->key_id, 'key' => $place->key->name, 'ip' => $place->ip, 'agent' => $place->agent, 'when' => $place->created_at->diffForHumans(),
             ]),
             'my_groups' => fn () => Group::where('owner_id', $me->id)->orderBy('name')->pluck('name'),
             'stopped' => fn () => $me->stopped_at !== null,
@@ -72,6 +77,21 @@ class SecurityController extends Controller
     public function presence(Request $request): RedirectResponse
     {
         $request->user()->update(['hide_presence' => $request->boolean('hide')]);
+
+        return back();
+    }
+
+    public function openKey(Request $request, int $id): RedirectResponse
+    {
+        abort_unless($this->keys->openAll($request->user(), $id), 404);
+
+        return back();
+    }
+
+    /** «Это я»: the key may be used from there too. */
+    public function allowPlace(Request $request, int $id): RedirectResponse
+    {
+        abort_unless($this->places->allow($request->user(), $id), 404);
 
         return back();
     }
@@ -115,10 +135,9 @@ class SecurityController extends Controller
         return back();
     }
 
-    /** The secret waits in the session until a code proves that the app has it. */
+    /** Also for a new phone: the old secret works until the new one is confirmed. The secret waits in the session until a code proves that the app has it. */
     public function startSecondFactor(Request $request): RedirectResponse
     {
-        abort_if($this->second->enabled($request->user()), 422);
         $this->confirmPassword($request);
         $secret = $this->second->newSecret();
         $request->session()->put(self::NEW_SECRET, encrypt($secret));
@@ -151,6 +170,11 @@ class SecurityController extends Controller
     public function disableSecondFactor(Request $request): RedirectResponse
     {
         $this->confirmPassword($request);
+
+        if (config('nomeat.owners_second_check') && Group::where('owner_id', $request->user()->id)->exists()) {
+            throw ValidationException::withMessages(['current_password' => 'У тебя есть свои группы, поэтому выключить нельзя. Сменил телефон? Нажми «Другой телефон».']);
+        }
+
         $this->second->set($request->user(), null);
 
         return back();

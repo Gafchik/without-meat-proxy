@@ -10,6 +10,7 @@ use App\Models\Note;
 use App\Models\User;
 use App\Nomeat\Groups;
 use App\Nomeat\Invites;
+use App\Nomeat\Keys;
 use App\Nomeat\Limits;
 use App\Nomeat\MeatCounter;
 use App\Nomeat\NomeatException;
@@ -39,6 +40,8 @@ class GroupController extends Controller
 
                 return ['total' => $week['total'], 'levels' => (object) $week['groups']->map(fn (array $meat) => $meat['level'])->all()];
             },
+            'keep_days' => config('nomeat.keep_days'),
+            'may_create' => fn () => $this->groups->mayCreate($request->user()),
             'connected' => fn () => $request->user()->tokens()->exists(),
             'joinable' => fn () => $this->groups->joinable($request->user())
                 ->map(fn (Group $group) => ['name' => $group->name, 'has_password' => $group->password !== null]),
@@ -129,6 +132,10 @@ class GroupController extends Controller
         try {
             $group = $this->groups->create($request->user(), $data['name'], $data['password'] ?? null, $request->boolean('listed'));
         } catch (NomeatException) {
+            if (! $this->groups->mayCreate($request->user())) {
+                return back()->withErrors(['name' => 'Сначала включи вторую проверку в разделе «Безопасность».']);
+            }
+
             if (! isset($data['password']) && ! config('nomeat.open_groups')) {
                 return back()->withErrors(['password' => self::NEEDS_PASSWORD]);
             }
@@ -149,6 +156,8 @@ class GroupController extends Controller
             // One text for every reason, so hidden groups cannot be discovered
             return back()->withErrors(['password' => 'Не вышло: такой группы нет или пароль не подходит. После нескольких ошибок вход закрывается на 10 минут.']);
         }
+
+        app(Keys::class)->shut($request->user(), $group) && Inertia::flash('notice', self::shutNotice($group));
 
         return redirect("/groups/{$group->id}");
     }
@@ -307,13 +316,18 @@ class GroupController extends Controller
         Inertia::flash('secret', [
             'kind' => 'connect',
             'own' => true,
-            'only' => $request->boolean('only'),
+            'only' => ! $request->boolean('all'),
             'handle' => $request->user()->handle,
             'group' => $group->name,
-            'text' => $people->newLink($request->user(), $request->user(), $group, $request->boolean('only')),
+            'text' => $people->newLink($request->user(), $request->user(), $group, $request->boolean('all')),
         ]);
 
         return back();
+    }
+
+    public static function shutNotice(Group $group): string
+    {
+        return "Чаты на твоих компьютерах эту группу пока не видят. Скажи чату «зайди в {$group->name}» и разреши, когда он спросит.";
     }
 
     private function visible(Request $request, int $id): Group

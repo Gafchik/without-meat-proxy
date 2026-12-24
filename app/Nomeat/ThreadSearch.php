@@ -35,7 +35,7 @@ class ThreadSearch
                 ->when($group, fn (Builder $q) => $q->where('group_id', $group->id))
                 ->where(fn (Builder $q) => $q
                     ->where(fn (Builder $q) => $this->matches($q, 'subject', $term))
-                    ->orWhereHas('messages', fn (Builder $q) => $this->messageMatches($q, $term)))
+                    ->orWhereHas('allMessages', fn (Builder $q) => $this->messageMatches($q, $term)))
                 ->latest('id')->limit(200)->pluck('id');
 
             foreach ($ids as $id) {
@@ -89,12 +89,12 @@ class ThreadSearch
     /** @param list<string> $terms */
     private function snippet(Thread $thread, array $terms): string
     {
-        $message = $thread->messages()
+        $message = $thread->allMessages()
             ->where(function (Builder $q) use ($terms): void {
                 foreach ($terms as $term) {
                     $q->orWhere(fn (Builder $q) => $this->messageMatches($q, $term));
                 }
-            })->oldest('id')->first() ?? $thread->messages()->oldest('id')->first();
+            })->oldest('id')->first() ?? $thread->allMessages()->oldest('id')->first();
 
         $body = trim(preg_replace('/\s+/u', ' ', $message instanceof Message ? $message->body : ''));
         $positions = array_filter(array_map(fn ($t) => mb_stripos($body, $t), $terms), is_int(...));

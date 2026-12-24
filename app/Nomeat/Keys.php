@@ -2,6 +2,7 @@
 
 namespace App\Nomeat;
 
+use App\Models\Group;
 use App\Models\Key;
 use App\Models\LinkSession;
 use App\Models\User;
@@ -28,6 +29,53 @@ class Keys
         $token = $user->currentAccessToken();
 
         return $token instanceof Key ? $token : null;
+    }
+
+    /**
+     * Groups that the key of this request opens; null when it stands in the way of nothing. Whoever could not
+     * press the button that opens more is not limited: they would have no way out.
+     *
+     * @return list<int>|null
+     */
+    public function limits(User $user): ?array
+    {
+        $allowed = $this->current($user)?->group_ids;
+
+        return $allowed !== null && $this->canDecide($user) && $user->groups()->whereKeyNot($allowed)->exists() ? $allowed : null;
+    }
+
+    /** Whether the person can press a button at all: on the site or in Telegram. */
+    public function canDecide(User $user): bool
+    {
+        return ($user->password !== null && $user->is_admin) || (config('nomeat.telegram_token') && $user->telegram_id !== null);
+    }
+
+    /** One more group for a limited key, after its person said so. */
+    public function open(?int $id, Group $group): void
+    {
+        $key = Key::find($id);
+
+        if ($key && $key->group_ids !== null && ! in_array($group->id, $key->group_ids, true)) {
+            $key->forceFill(['group_ids' => [...$key->group_ids, $group->id]])->save();
+        }
+    }
+
+    /** Only from the panel: the key opens everything its person has. */
+    public function openAll(User $user, int $id): bool
+    {
+        $key = Key::where('tokenable_id', $user->id)->whereNotNull('group_ids')->find($id);
+        $key?->forceFill(['group_ids' => null])->save();
+        $key && $this->journal->add($user, 'key_opened', ['key' => $key->name]);
+
+        return $key !== null;
+    }
+
+    /** Whether the person has chats, and none of their keys opens this group. */
+    public function shut(User $user, Group $group): bool
+    {
+        $keys = $this->of($user);
+
+        return $keys->isNotEmpty() && $keys->every(fn (Key $key) => $key->group_ids !== null && ! in_array($group->id, $key->group_ids, true));
     }
 
     /** Every request with a key comes through here: the owner sees where it is used, and the account counts as theirs. */

@@ -74,7 +74,7 @@ class HowItWorksTest extends TestCase
         $site = implode('', array_map(file_get_contents(...), [...glob(resource_path('js/Pages/*.vue')), ...glob(resource_path('js/Components/*.vue'))]));
         $tools = implode('', array_map(file_get_contents(...), glob(app_path('Mcp/Tools/*.php'))));
 
-        foreach (['Группы', 'Создать группу', 'Пригласить', 'Куда можно вступить', 'Войти по названию', 'Выйти из группы', 'Моя подпись', 'Подключить мой чат', 'Чаты', 'Люди', 'Ждут тебя', 'Безопасность', 'Одобрить', 'Отправить', 'Отозвать', 'Заблокировать', 'Стоп'] as $label) {
+        foreach (['Группы', 'Создать группу', 'Пригласить', 'Куда можно вступить', 'Войти по названию', 'Выйти из группы', 'Моя подпись', 'Подключить мой чат', 'Чаты', 'Люди', 'Ждут тебя', 'Безопасность', 'Одобрить', 'Отправить', 'Отозвать', 'Заблокировать', 'Стоп', 'Пустить', 'Это я', 'Вторая проверка', 'Все мои группы', 'Открыть все группы'] as $label) {
             $this->assertStringContainsString("«{$label}»", $source);
             $this->assertStringContainsString($label, $site);
         }

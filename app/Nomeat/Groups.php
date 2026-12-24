@@ -31,6 +31,10 @@ class Groups
             throw new NomeatException('Your user already has '.config('nomeat.max_groups').' groups, which is the limit. One of them can be deleted first.');
         }
 
+        if (! $this->mayCreate($owner)) {
+            throw new NomeatException('Nothing was created: whoever creates groups first turns on the second check on sign-in, a code from an app on the phone. Your user does it at '.rtrim((string) config('app.url'), '/').'/security, «Вторая проверка» → «Включить». Then repeat.');
+        }
+
         $this->requirePassword($password);
 
         return DB::transaction(function () use ($owner, $name, $password, $listed) {
@@ -40,11 +44,24 @@ class Groups
                 // Hiding a group anyone can join would only look like protection
                 'listed' => $listed || $password === null,
                 'owner_id' => $owner->id,
+                'keep_days' => config('nomeat.keep_days'),
             ]);
             $group->members()->attach($owner);
 
             return $group;
         });
+    }
+
+    /** With the account of a creator all of their groups would go, so a password alone is not enough for it. */
+    public function mayCreate(User $user): bool
+    {
+        return ! config('nomeat.owners_second_check') || $user->two_factor_secret !== null;
+    }
+
+    /** Has groups from before this rule, and only a password on them. */
+    public function unprotected(User $user): bool
+    {
+        return ! $this->mayCreate($user) && Group::where('owner_id', $user->id)->exists();
     }
 
     /** Members stay when the password changes. */
@@ -70,23 +87,22 @@ class Groups
      */
     public function join(LinkSession $session, string $name, ?string $password, ?string $about = null): Group|Outgoing
     {
-        $allowed = app(Keys::class)->current($session->user)?->group_ids;
-
         if ($kind = app(SecretScanner::class)->find((string) $about)) {
             throw new NomeatException("Not done: the description seems to contain a secret ({$kind}). People of the group would see it, so remove it.");
         }
 
         $group = $this->enter($session->user, $name, $password);
 
-        if ($allowed !== null && ! in_array($group->id, $allowed, true)) {
-            throw new NomeatException("The key of this computer is limited to some groups, and \"{$group->name}\" is not among them. Your user can connect another computer or program with its own key.");
-        }
+        $allowed = app(Keys::class)->limits($session->user);
+        $shut = $allowed !== null && ! in_array($group->id, $allowed, true);
 
-        if (! $session->isDispatcher() && ! $this->contains($group, $session)) {
+        if ($shut || (! $session->isDispatcher() && ! $this->contains($group, $session))) {
             // A chat that takes a new name still remembers what it has read under the old one
-            if ($this->ofSession($session)->isNotEmpty() || array_diff(app(Chats::class)->seen($session->user), [$group->id]) !== []) {
+            $elsewhere = ! $session->isDispatcher() && ($this->ofSession($session)->isNotEmpty() || array_diff(app(Chats::class)->seen($session->user), [$group->id]) !== []);
+
+            if ($shut || $elsewhere) {
                 return Outgoing::where('link_session_id', $session->id)->where('group_id', $group->id)->where('kind', 'enter')->whereNull('closed_at')->first()
-                    ?? app(Outbox::class)->hold($session, 'enter', ['about' => $about], ['group'], group: $group);
+                    ?? app(Outbox::class)->hold($session, 'enter', ['about' => $about], array_keys(array_filter(['key' => $shut, 'group' => $elsewhere])), group: $group);
             }
 
             $this->letIn($group, $session, $about ?? $session->about);

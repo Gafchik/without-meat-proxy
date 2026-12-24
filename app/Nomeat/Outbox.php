@@ -28,6 +28,7 @@ class Outbox
         'volume' => ['За сутки этому человеку ушло очень много текста', 'this person has received a lot of text today'],
         'pause' => ['Чаты долго переписывались без тебя', 'the thread is paused until your user steps in'],
         'other_groups' => ['Чат видит и другие группы, где этого человека нет', 'this session also sees groups that this person is not in'],
+        'key' => ['Ключ этого компьютера пока не открывает эту группу', 'the key of this computer does not open this group yet'],
         'group' => ['Чат уже работает в другой группе', 'this session already works for another group'],
     ];
 
@@ -86,7 +87,7 @@ class Outbox
 
     private function sentToday(User $from, User $to): int
     {
-        return (int) Message::where('sender_user_id', $from->id)->where('recipient_user_id', $to->id)
+        return (int) Message::withHeld()->where('sender_user_id', $from->id)->where('recipient_user_id', $to->id)
             ->where('created_at', '>', now()->subDay())->sum(DB::raw('length(body)'));
     }
 
@@ -149,6 +150,11 @@ class Outbox
         });
 
         if ($done) {
+            // Whoever writes to somebody wants to hear the answer
+            if (in_array($outgoing->kind, ['message', 'reply'], true) && $outgoing->recipient && ! $outgoing->recipient->is($outgoing->user)) {
+                app(Door::class)->letIn($outgoing->user, $outgoing->recipient);
+            }
+
             $this->journal->add($outgoing->user, $outgoing->kind === 'enter' ? 'group_opened' : 'message_approved', array_filter([
                 'person' => $outgoing->recipient?->handle, 'group' => $outgoing->group?->name, 'session' => $outgoing->session->name,
             ]));
@@ -238,7 +244,9 @@ class Outbox
 
     private function enter(Outgoing $outgoing): null
     {
-        app(Groups::class)->letIn($outgoing->group ?? throw new NomeatException('The group is gone.'), $outgoing->session, $outgoing->payload['about'] ?? null);
+        $group = $outgoing->group ?? throw new NomeatException('The group is gone.');
+        app(Keys::class)->open($outgoing->session->token_id, $group);
+        $outgoing->session->isDispatcher() || app(Groups::class)->letIn($group, $outgoing->session, $outgoing->payload['about'] ?? null);
         app(Questions::class)->tell($outgoing->session, "Request #{$outgoing->id}", 'nomeat', 'Allowed: '.$this->subject($outgoing), ['about_request' => (string) $outgoing->id]);
 
         return null;

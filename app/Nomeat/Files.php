@@ -9,10 +9,12 @@ use App\Models\Outgoing;
 use App\Models\User;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 
 /**
  * Files travel by curl over signed links, never through the model: writing one out
@@ -68,12 +70,14 @@ class Files
         try {
             $this->ensureSpace($attachment->user_id, $size);
 
-            if ($kind = $this->inspection->secret($attachment->name, $target)) {
+            $written = $this->inspection->read($target);
+
+            if ($kind = $this->inspection->secret($attachment->name, $target, $written)) {
                 throw new NomeatException("The file was not accepted: it seems to contain a secret ({$kind}). Take it out and upload again with the same command; do not rename, encode or pack it to get it through. If your user is sure that there is no secret, they can pass the file on themselves.");
             }
 
             $size = $this->withoutMetadata($target, $size);
-            $risks = $this->inspection->risks($attachment->name, $target);
+            $risks = $this->inspection->risks($attachment->name, $target, $written);
         } catch (NomeatException $e) {
             Attachment::whereKey($attachment->id)->update(['uploaded_at' => null]);
 
@@ -164,7 +168,7 @@ class Files
         return $message->attachments->map(fn (Attachment $file) => $file->name.', '.Number::fileSize($file->size, maxPrecision: 1).$this->warning($file).': '.match (true) {
             $file->purged_at !== null => 'deleted, storage period expired',
             ! $open => 'not available any more',
-            default => $this->sign('files.download', $file, now()->addHours(config('nomeat.download_hours')), ['for' => $reader->id, 'epoch' => User::find($message->sender_user_id)->links_epoch]),
+            default => $this->sign('files.download', $file, now()->addMinutes(config('nomeat.download_minutes')), ['once' => Str::random(16), 'for' => $reader->id, 'epoch' => User::find($message->sender_user_id)->links_epoch]),
         })->all();
     }
 
@@ -177,9 +181,20 @@ class Files
         return $message && $reader && User::find($message->sender_user_id)?->links_epoch === $epoch && $this->mayRead($message, $reader);
     }
 
+    /** Whoever finds the link later, in a log or in the history of a chat, gets nothing. */
+    public function useLink(string $once): bool
+    {
+        return $once !== '' && Cache::add('nomeat:download:'.hash('sha256', $once), true, now()->addMinutes(config('nomeat.download_minutes') + 5));
+    }
+
     private function mayRead(Message $message, User $reader): bool
     {
         if (! in_array($reader->id, [$message->sender_user_id, $message->recipient_user_id], true)) {
+            return false;
+        }
+
+        // Its text waits at the door, and so do its files
+        if ($message->held_at !== null && $reader->id !== $message->sender_user_id) {
             return false;
         }
 

@@ -27,13 +27,18 @@ class FileController
 
     public function download(Request $request, Attachment $attachment): Response|StreamedResponse
     {
-        // The signature covers both numbers, so nobody can change them
+        // The signature covers all of it, so nobody can change them
         if (! $this->files->linkWorks($attachment, $request->integer('for'), $request->integer('epoch', -1))) {
             return $this->text('This link does not work any more. read_thread gives a fresh one, if the file is still available.', 410);
         }
 
         if ($attachment->purged_at || ! $this->files->disk()->exists($attachment->path())) {
             return $this->text('The file is gone.', 410);
+        }
+
+        // HEAD only asks whether the file is there
+        if ($request->isMethod('GET') && ! $this->files->useLink((string) $request->query('once'))) {
+            return $this->text('This link was already used, each one works once. read_thread gives a fresh one.', 410);
         }
 
         return $this->files->disk()->download($attachment->path(), $attachment->name, [

@@ -6,6 +6,7 @@ use App\Mcp\NomeatServer;
 use App\Mcp\Tools\AddPerson;
 use App\Mcp\Tools\Connect;
 use App\Mcp\Tools\ConnectLink;
+use App\Mcp\Tools\CreateGroup;
 use App\Mcp\Tools\DisconnectPerson;
 use App\Mcp\Tools\JoinGroup;
 use App\Mcp\Tools\PanelAccessTool;
@@ -182,6 +183,33 @@ class AccountTest extends TestCase
         $recover('vlad', $codes[0])->assertSessionHasErrors('code');
         $this->assertCount(7, User::firstWhere('handle', 'vlad')->recovery_codes);
         $this->signIn('vlad', 'vlad-new-password')->assertRedirect('/groups');
+    }
+
+    public function test_whoever_creates_groups_needs_the_second_check(): void
+    {
+        config(['nomeat.owners_second_check' => true]);
+        $second = app(SecondFactor::class);
+        $data = ['name' => 'team', 'password' => 'длинный-пароль', 'listed' => true];
+        $this->actingAs($this->boss)->get('/groups')->assertInertia(fn ($page) => $page->where('may_create', false)->where('unprotected', false));
+        $this->post('/groups', $data)->assertSessionHasErrors('name');
+        $this->tool($this->boss, CreateGroup::class, ['name' => 'team', 'password' => 'длинный-пароль'])->assertHasErrors()->assertSee('/security');
+        $this->assertSame(0, Group::count());
+
+        $second->set($this->boss, $old = $second->newSecret());
+        $this->actingAs($this->boss)->post('/groups', $data)->assertSessionHasNoErrors();
+        $this->assertSame(90, Group::sole()->keep_days);
+
+        // It cannot be switched off any more, but a new phone may take its place
+        $this->delete('/security/second-factor', ['current_password' => 'password-boss'])->assertSessionHasErrors('current_password');
+        $this->post('/security/second-factor', ['current_password' => 'password-boss'])->assertSessionHasNoErrors();
+        $secret = session('inertia.flash_data')['second_factor']['secret'];
+        $this->assertSame($old, $this->boss->fresh()->two_factor_secret);
+        $this->put('/security/second-factor', ['code' => $second->code($secret)])->assertSessionHasNoErrors();
+        $this->assertSame($secret, $this->boss->fresh()->two_factor_secret);
+
+        // Those who had groups before are only reminded
+        $this->boss->fresh()->update(['two_factor_secret' => null]);
+        $this->actingAs($this->boss->fresh())->get('/groups')->assertInertia(fn ($page) => $page->where('unprotected', true));
     }
 
     public function test_second_check_on_sign_in(): void

@@ -18,6 +18,15 @@ class Network
         };
     }
 
+    /** Roughly one provider: addresses at home change every now and then, and that is not a new place. */
+    public static function area(?string $ip): string
+    {
+        $network = self::of($ip);
+        $bytes = @inet_pton(strtok($network, '/'));
+
+        return $bytes === false ? 'unknown' : inet_ntop(str_pad(substr($bytes, 0, strlen($bytes) === 4 ? 2 : 4), strlen($bytes), "\0")).(strlen($bytes) === 4 ? '/16' : '/32');
+    }
+
     public static function current(): string
     {
         return self::of(request()->ip());

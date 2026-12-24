@@ -25,16 +25,16 @@ class Erasure
     /** Takes a message back. What the other side has read or downloaded stays with them, and nobody can change that. */
     public function recall(User $user, int $messageId): Message
     {
-        $message = Message::with('thread')->where('sender_user_id', $user->id)->whereNull('recalled_at')->find($messageId);
+        $message = Message::withHeld()->with('thread')->where('sender_user_id', $user->id)->whereNull('recalled_at')->find($messageId);
 
-        if ($message === null || in_array($message->thread->kind, ['poll', 'answer'], true)) {
+        if ($message === null || in_array($message->thread->kind, ['poll', 'answer', 'notice'], true)) {
             throw new NomeatException("There is no message #{$messageId} from your user that can be taken back.");
         }
 
         DB::transaction(function () use ($message) {
             $this->files->erase(Attachment::where('message_id', $message->id));
 
-            if ($message->side === 'from' && $message->thread->messages()->min('id') === $message->id) {
+            if ($message->side === 'from' && $message->thread->allMessages()->min('id') === $message->id) {
                 $message->thread->update(['subject' => null]);
             }
 
@@ -51,7 +51,7 @@ class Erasure
         return Group::whereNotNull('keep_days')->get()->sum(function (Group $group): int {
             $before = now()->subDays($group->keep_days);
             $old = Thread::where('group_id', $group->id)->where('created_at', '<', $before)
-                ->whereDoesntHave('messages', fn (Builder $q) => $q->where('created_at', '>=', $before));
+                ->whereDoesntHave('allMessages', fn (Builder $q) => $q->where('created_at', '>=', $before));
 
             return $this->threads($old);
         });
@@ -71,7 +71,7 @@ class Erasure
 
             Contact::where('contact_id', $user->id)->delete();
             Outgoing::where('recipient_user_id', $user->id)->delete();
-            Message::where('sender_user_id', $user->id)->update(['body' => '', 'meta' => null, 'sender_label' => '(deleted account)', 'sender_model' => null, 'recalled_at' => now()]);
+            Message::withHeld()->where('sender_user_id', $user->id)->update(['body' => '', 'meta' => null, 'sender_label' => '(deleted account)', 'sender_model' => null, 'recalled_at' => now()]);
             $user->groups()->detach();
             $user->tokens()->delete();
             $user->linkSessions()->get()->each->delete();
@@ -98,8 +98,8 @@ class Erasure
         $ids = $threads->pluck('threads.id');
 
         foreach ($ids->chunk(500) as $some) {
-            $this->files->erase(Attachment::whereIn('message_id', Message::whereIn('thread_id', $some)->select('id')));
-            Message::whereIn('thread_id', $some)->delete();
+            $this->files->erase(Attachment::whereIn('message_id', Message::withHeld()->whereIn('thread_id', $some)->select('id')));
+            Message::withHeld()->whereIn('thread_id', $some)->delete();
             Thread::whereIn('id', $some)->delete();
         }
 

@@ -6,7 +6,7 @@ import Modal from './Modal.vue'
 
 const page = usePage()
 // Pages poll their own data too; this keeps the counter right everywhere
-usePoll(15000, { only: ['waiting', 'stopped'] })
+usePoll(15000, { only: ['waiting', 'stopped', 'new_places'] })
 const secret = ref(null)
 const showSecret = ref(false)
 const notice = ref(null)
@@ -47,6 +47,8 @@ onUnmounted(router.on('flash', ({ detail }) => {
       <span class="min-w-0 flex-1 basis-64">Нажат «Стоп»: твои чаты ничего не отправляют другим.</span>
       <button type="button" class="btn btn-plain -my-1.5" @click="router.delete('/security/stop', { preserveScroll: true })">Снять</button>
     </div>
+    <p v-if="page.props.new_places && !page.url.startsWith('/security')" role="status" class="card mb-6 border-red-600 p-4 text-sm">Твоим ключом пользуются из нового места. Это ты? <Link href="/security" class="underline">Посмотреть</Link></p>
+    <p v-if="page.props.unprotected && !page.url.startsWith('/security')" class="card mb-6 p-4 text-sm">У тебя есть свои группы, а вход защищён только паролем. <Link href="/security" class="underline">Включить вторую проверку</Link></p>
     <p v-if="page.props.no_codes && !page.url.startsWith('/security')" class="card mb-6 p-4 text-sm">Сохрани запасные коды: если забудешь пароль, без них не войти. <Link href="/security" class="underline">Создать коды</Link></p>
     <slot />
   </main>
@@ -60,7 +62,7 @@ onUnmounted(router.on('flash', ({ detail }) => {
     </div>
     <div v-else class="space-y-4">
       <p v-if="secret.kind === 'panel'" class="text-sm">Отправь ссылку этому человеку. По ней он сам задаст пароль. Ссылка сработает один раз и живёт сутки.</p>
-      <p v-else-if="secret.own" class="text-sm">Вставь это сообщение в любой чат Claude Code или Codex на своём компьютере. Он подключится и зайдёт в «{{ secret.group }}».{{ secret.only ? ' В другие твои группы этому компьютеру хода не будет.' : '' }} Если nomeat там ещё не было, он добавит его и попросит вставить то же сообщение в новый чат.</p>
+      <p v-else-if="secret.own" class="text-sm">Вставь это сообщение в любой чат Claude Code или Codex на своём компьютере. Он подключится и зайдёт в «{{ secret.group }}».{{ secret.only ? ' Ключ откроет только эту группу.' : ' Ключ откроет все твои группы.' }} Если nomeat там ещё не было, он добавит его и попросит вставить то же сообщение в новый чат.</p>
       <p v-else-if="secret.invite" class="text-sm">Отправь это сообщение одному человеку, а он вставит его в свой чат. Если у него уже есть аккаунт, он войдёт под ним, если нет, сам выберет имя. Пароль группы не нужен.</p>
       <p v-else class="text-sm">Отправь это сообщение человеку, а он вставит его в свой чат. Его Claude или GPT прочитает инструкцию и подключится сам.</p>
       <CopyBox :text="secret.kind === 'panel' ? secret.text : `Подключись к nomeat${secret.group ? ` и зайди в группу ${secret.group}` : ''}. Инструкция: curl -s ${secret.text}`" />

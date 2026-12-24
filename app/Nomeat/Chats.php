@@ -76,18 +76,18 @@ class Chats
     /** A key may be limited to some groups; then sessions that see more are out of its reach. */
     private function requireKey(User $user, LinkSession $session): void
     {
-        $allowed = $this->keys->current($user)?->group_ids;
+        $allowed = $this->keys->limits($user);
 
         if ($allowed === null) {
             return;
         }
 
         if ($session->isDispatcher()) {
-            throw new NomeatException('The key of this computer is limited to some groups, and the dispatcher is in all of them. Connect under another name.');
+            throw new NomeatException('The key of this computer is limited to some groups, and the dispatcher is in all of them. Connect under another name, or your user opens all groups for this key on the page «Безопасность» with «Открыть все группы».');
         }
 
         if ($session->exists && $this->wall->outside($session, $allowed)->isNotEmpty()) {
-            throw new NomeatException("The key of this computer is limited to some groups, and session \"{$session->name}\" is in others too. Connect under another name.");
+            throw new NomeatException("The key of this computer is limited to some groups, and session \"{$session->name}\" is in others too. Connect under another name, or your user opens all groups for this key on the page «Безопасность» with «Открыть все группы».");
         }
     }
 

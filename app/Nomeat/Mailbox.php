@@ -29,6 +29,7 @@ class Mailbox
         private Contacts $contacts,
         private Outbox $outbox,
         private Limits $limits,
+        private Door $door,
     ) {}
 
     /** @return array{session: LinkSession, key: string, resumed: bool, url: string, pending: int} */
@@ -132,6 +133,7 @@ class Mailbox
                 'to_user_id' => $user->id,
                 'to_session_id' => $session?->id,
                 'auto_streak' => $approved ? 0 : 1,
+                'held_at' => $this->door->open($user, $from->user) ? null : now(),
             ]);
 
             return $this->append($thread, 'from', $from, $user->id, $session?->id, $body, $meta, $fromHuman, $files);
@@ -271,6 +273,7 @@ class Mailbox
                     'to_user_id' => $userId,
                     'to_session_id' => $sessionId,
                     'auto_streak' => $approved ? 0 : 1,
+                    'held_at' => $this->door->open(User::findOrFail($userId), $from->user) ? null : now(),
                 ]);
                 $this->append($thread, 'from', $from, $userId, $sessionId, $question, $meta, $fromHuman, []);
                 DB::afterCommit(fn () => $this->waker->wake($sessionId));
@@ -543,6 +546,11 @@ class Mailbox
             $groups = $fitting;
         }
 
+        // Nor does a key that was given for others
+        if (($allowed = app(Keys::class)->limits($from->user)) !== null && ($groups = $groups->whereIn('id', $allowed))->isEmpty()) {
+            throw new NomeatException('The key of this computer does not open the group this would go through. Call join_group with that group: your user then presses a button to open it.');
+        }
+
         $names = $groups->pluck('name')->implode('", "');
 
         if ($name !== null) {
@@ -580,6 +588,10 @@ class Mailbox
     {
         if ($thread->kind === 'answer') {
             throw new NomeatException('This is an answer from your own user. Nothing to reply here: continue in this chat and call ack.');
+        }
+
+        if ($thread->kind === 'notice') {
+            throw new NomeatException('This is a notice of the server, there is nobody to reply to. Tell your user and call ack.');
         }
 
         if ($thread->kind === 'poll') {
@@ -640,9 +652,14 @@ class Mailbox
             'meta' => $meta ?: null,
             'from_human' => $fromHuman,
             'side' => $side,
+            'held_at' => $thread->held_at,
         ]);
 
         $this->files->attach($message, $files);
+
+        if ($message->held_at !== null) {
+            $this->door->knocked($message->setRelation('thread', $thread));
+        }
 
         return $message;
     }
@@ -653,7 +670,7 @@ class Mailbox
         $dispatchers = LinkSession::where('name', config('nomeat.dispatcher'))->pluck('id', 'user_id');
 
         return $group->members()->whereKeyNot($from->user_id)->orderBy('users.id')->get()
-            ->reject(fn (User $person) => $this->contacts->blocked($person, $from->user) || $this->contacts->blocked($from->user, $person))
+            ->reject(fn (User $person) => $this->contacts->blocked($person, $from->user) || $this->contacts->blocked($from->user, $person) || $this->door->crowded($person, $from->user))
             ->pluck('id')->map(fn (int $id) => [$id, $dispatchers->get($id)]);
     }
 
@@ -781,7 +798,7 @@ class Mailbox
             $id = $dispatcher->user_id;
             // Never both sides of one thread, or it would talk to itself
             Thread::where('to_user_id', $id)->whereNull('to_session_id')->where(fn (Builder $q) => $q->whereNull('from_session_id')->orWhere('from_session_id', '!=', $dispatcher->id))->update(['to_session_id' => $dispatcher->id]);
-            Thread::where('from_user_id', $id)->whereNotIn('kind', ['poll', 'answer'])->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
+            Thread::where('from_user_id', $id)->whereNotIn('kind', ['poll', 'answer', 'notice'])->whereNull('from_session_id')->where('to_session_id', '!=', $dispatcher->id)->update(['from_session_id' => $dispatcher->id]);
             Message::where('recipient_user_id', $id)->whereNull('recipient_session_id')->update(['recipient_session_id' => $dispatcher->id]);
         });
     }

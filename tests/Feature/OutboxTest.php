@@ -27,6 +27,8 @@ use App\Nomeat\Contacts;
 use App\Nomeat\Files;
 use App\Nomeat\Frame;
 use App\Nomeat\Groups;
+use App\Nomeat\SecondFactor;
+use App\Nomeat\Sight;
 use App\Nomeat\Waker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -58,6 +60,8 @@ class OutboxTest extends TestCase
             $group->sessions()->attach($user->linkSessions()->create(['name' => $name, 'key_hash' => 'x']));
         }
         app(Contacts::class)->setTrust($this->evil, $this->vlad, Contacts::OWN);
+        // What waits on the way in is tested in DoorTest
+        app(Contacts::class)->admit($this->vlad, $this->evil);
     }
 
     private function as(User $user): static
@@ -231,21 +235,87 @@ class OutboxTest extends TestCase
         $this->send(['text' => 'секретик']);
         $id = Outgoing::sole()->id;
         Http::assertSent(fn ($request) => str_contains($request->url(), 'sendMessage') && str_contains($request['text'], 'evil') && str_contains($request['text'], 'секретик'));
+        // Whoever picks up an unlocked phone sends nothing to a stranger with it
         $press("o:{$id}:yes", 666);
-        $this->assertSame(0, Message::count());
         $press("o:{$id}:yes");
+        $this->assertSame(0, Message::count());
+
+        $say = fn (string $text, int $from = 500) => app('App\Nomeat\Telegram')->handle(['update_id' => 2, 'message' => ['from' => ['id' => $from], 'chat' => ['id' => $from, 'type' => 'private'], 'text' => $text]]);
+        $second = app(SecondFactor::class);
+        $second->set($this->vlad, $secret = $second->newSecret());
+        $say($second->code($secret));
+        $press("o:{$id}:yes");
+        $say('000 000');
+        $this->assertSame(0, Message::count());
+        $say($second->code($secret));
+        $say($second->code($secret));
         $press("o:{$id}:yes");
         $this->assertSame(1, Message::count());
+
+        // For those whose text goes out anyway a press is enough
+        $this->trust(Contacts::KNOWN);
+        $this->send(['text' => str_repeat('длинный текст ', 400)])->assertSee('WAITING');
+        $press('o:'.Outgoing::latest('id')->first()->id.':yes');
+        $this->assertSame(2, Message::count());
 
         // A file has to be looked at first
         $this->send(['files' => [$this->file()]]);
         $press('o:'.Outgoing::latest('id')->first()->id.':yes');
-        $this->assertSame(1, Message::count());
+        $this->assertSame(2, Message::count());
         $press('o:'.Outgoing::latest('id')->first()->id.':no');
         $this->assertNotNull(Outgoing::latest('id')->first()->closed_at);
 
-        app('App\Nomeat\Telegram')->handle(['update_id' => 2, 'message' => ['from' => ['id' => 500], 'chat' => ['id' => 500, 'type' => 'private'], 'text' => '/stop']]);
+        $say('/stop');
+        $say('/go');
         $this->assertNotNull($this->vlad->fresh()->stopped_at);
+        $this->travel(2)->minutes();
+        $say($second->code($secret));
+        $this->assertNull($this->vlad->fresh()->stopped_at);
+    }
+
+    public function test_a_key_on_a_picture_is_noticed(): void
+    {
+        $this->trust(Contacts::OWN);
+        $written = null;
+        $this->mock(Sight::class, function ($mock) use (&$written) {
+            $mock->shouldReceive('available')->andReturn(true);
+            $mock->shouldReceive('read')->andReturnUsing(function () use (&$written) {
+                return $written;
+            });
+        });
+        $upload = function (string|false|null $text) use (&$written) {
+            $written = $text;
+            ['attachment' => $file, 'url' => $url] = app(Files::class)->reserve(LinkSession::firstWhere('name', 'v'), 'screen.png');
+
+            return [$file, $this->call('PUT', $url, content: 'x')];
+        };
+
+        // Unmistakable: not accepted at all
+        [, $answer] = $upload('GITHUB_TOKEN='.'gh'.'p_'.str_repeat('a1B2', 9));
+        $answer->assertStatus(422)->assertSee('visible in the picture');
+
+        // Letters are misread, so the person looks at it, even if they trust the other one
+        foreach (['DB_PASSWORD=8fK2pQ91xz', 'gh'.'p_aB3x 9fkQ'] as $text) {
+            [$file, $answer] = $upload($text);
+            $answer->assertOk();
+            $this->send(['files' => [$file->id], 'files_approved' => true])->assertSee('WAITING FOR YOUR USER');
+            $this->assertSame(['secret_seen'], $file->fresh()->risks);
+        }
+        [$file] = $upload(false);
+        $this->assertSame(['unread'], $file->fresh()->risks);
+
+        foreach (['Забыли пароль? Восстановите по почте', null] as $text) {
+            [$file] = $upload($text);
+            $this->assertNull($file->fresh()->risks);
+            $this->send(['files' => [$file->id], 'files_approved' => true])->assertDontSee('WAITING');
+        }
+    }
+
+    public function test_only_pictures_are_read(): void
+    {
+        $file = tmpfile();
+        fwrite($file, 'just text');
+        $this->assertNull(app(Sight::class)->read($file));
     }
 
     public function test_blocked_people_do_not_reach_each_other(): void

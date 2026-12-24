@@ -27,7 +27,7 @@ class MeatCounter
         $rows = Message::query()
             ->join('threads', 'threads.id', '=', 'messages.thread_id')
             ->where('messages.created_at', '>=', now()->subDays(self::DAYS))
-            ->whereNotIn('threads.kind', ['poll', 'answer'])
+            ->whereNotIn('threads.kind', ['poll', 'answer', 'notice'])
             ->where(fn (Builder $q) => $q
                 ->whereIn('threads.group_id', $groups->pluck('id'))
                 ->orWhere(fn (Builder $q) => $q->where('threads.from_user_id', $user->id)->where('threads.to_user_id', $user->id)))

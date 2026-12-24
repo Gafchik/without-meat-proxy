@@ -39,6 +39,9 @@ return [
     'registrations_per_address' => 5,
     'registrations_per_day' => 200,
 
+    // Whoever creates groups signs in with a code from an app too: with their account all the groups would go
+    'owners_second_check' => true,
+
     // Wrong passwords for one account per day from networks its person has never used
     'logins_per_account' => 50,
 
@@ -69,6 +72,9 @@ return [
 
     // How long an announcement "I am changing these files" lasts without a renewal
     'claim_hours' => 8,
+
+    // Threads of a new group are deleted after so many days without messages; its creator may change that
+    'keep_days' => 90,
 
     // Notes in the shared memory of one group
     'max_notes' => 30,
@@ -107,10 +113,14 @@ return [
     'newcomer_days' => 7,
     'max_stored' => 3 * 1024 * 1024 * 1024,
     'upload_minutes' => 15,
-    'download_hours' => 24,
+    // A link gives the file out once, and only for so long; read_thread makes a new one
+    'download_minutes' => 60,
     'keep_files_days' => 14,
     // Where the plugin for Claude Code is published: a GitHub repository with .claude-plugin/marketplace.json
     'plugin' => env('NOMEAT_PLUGIN', 'Gafchik/without-meat-proxy'),
+
+    // Look for keys and passwords on pictures too. Needs tesseract, which is in our image
+    'read_pictures' => (bool) env('NOMEAT_READ_PICTURES', true),
 
     // Optional antivirus, e.g. clamav:3310
     'clamav' => env('NOMEAT_CLAMAV'),
