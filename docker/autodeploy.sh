@@ -14,7 +14,7 @@ deployed=$dir/.deployed-commit
 failed=$dir/.failed-commit
 
 compose() {
-    (cd "$dir" && docker compose -f compose.yaml -f compose.server.yaml "$@")
+    (cd "$dir" && timeout 600 docker compose -f compose.yaml -f compose.server.yaml "$@")
 }
 
 install() {
@@ -60,9 +60,11 @@ build() {
     docker buildx build --builder "$builder" --load --progress plain --label "$label" -f "$src/docker/Dockerfile" -t nomeat-app:next "$src"
 }
 
+# The others start only after app is healthy, so this fails when the new version does not work.
+# --wait is not used: some versions of compose fail on containers without a healthcheck
 start() {
     cp "$src/compose.yaml" "$src/compose.server.yaml" "$dir/" &&
-        compose up -d --no-build --wait --wait-timeout 300
+        compose up -d --no-build
 }
 
 # Only images with our label that lost their name, and only the cache of our own builder
@@ -72,6 +74,9 @@ clean() {
 }
 
 deploy() {
+    # The same lock as in receive.sh, so two deploys never overlap
+    exec 9> "$dir/.deploy.lock"
+    flock -n 9 || return 0
     git -C "$src" fetch --quiet origin "$branch"
     commit=$(git -C "$src" rev-parse FETCH_HEAD)
     test "$commit" != "$(cat "$deployed" 2>/dev/null)" || return 0
