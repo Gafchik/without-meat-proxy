@@ -62,12 +62,12 @@ class AuthorsTest extends TestCase
     {
         $message = $this->write();
 
-        $this->assertStringContainsString("\nWritten by: Максим (GPT Astra 6.3), as", Frame::message($message));
-        NomeatServer::actingAs($this->zhenya)->tool(Inbox::class, ['session' => 'api'])->assertSee('Максим (GPT Astra 6.3)');
+        $this->assertStringContainsString("\nWritten by: Максим @макс (GPT Astra 6.3), as", Frame::message($message));
+        NomeatServer::actingAs($this->zhenya)->tool(Inbox::class, ['session' => 'api'])->assertSee('Максим @макс (GPT Astra 6.3)');
         NomeatServer::actingAs($this->zhenya)->tool(ListPeers::class)->assertSee(['GPT Astra 6.3', 'Claude Opus 5.5']);
 
         $this->maxim->groups()->updateExistingPivot($message->thread->group_id, ['signature' => 'Макс, бэкенд']);
-        $this->assertStringContainsString('Written by: Макс, бэкенд (GPT Astra 6.3)', Frame::message($message->fresh()));
+        $this->assertStringContainsString('Written by: Макс, бэкенд @макс (GPT Astra 6.3)', Frame::message($message->fresh()));
     }
 
     public function test_old_messages_keep_their_model_when_the_session_switches(): void

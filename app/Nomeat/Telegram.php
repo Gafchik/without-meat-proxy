@@ -53,6 +53,14 @@ class Telegram
         }
     }
 
+    /** Something the person should know right away. */
+    public function notify(User $user, string $text): void
+    {
+        if ($this->enabled() && $user->telegram_id !== null) {
+            $this->say($user->telegram_id, $text);
+        }
+    }
+
     /** Replaces the buttons with the outcome, wherever the answer came from. */
     public function closeQuestion(Question $question): void
     {

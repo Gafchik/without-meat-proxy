@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Nomeat\Keys;
 use Illuminate\Console\Command;
 
 class AddUser extends Command
@@ -11,7 +12,7 @@ class AddUser extends Command
 
     protected $description = 'Добавляет человека (или находит существующего) и печатает новый токен';
 
-    public function handle(): int
+    public function handle(Keys $keys): int
     {
         $handle = mb_strtolower(trim($this->argument('handle')));
 
@@ -24,11 +25,11 @@ class AddUser extends Command
         $user = User::firstOrCreate(['handle' => $handle], ['name' => $this->argument('name') ?? $handle]);
 
         if ($this->option('rotate')) {
-            $user->tokens()->delete();
+            $keys->revoke($user);
         }
 
         // Only the token goes to stdout, so it can be piped without showing up on screen
-        $this->line($user->createToken('claude')->plainTextToken);
+        $this->line($keys->issue($user, 'сервер'));
 
         return self::SUCCESS;
     }

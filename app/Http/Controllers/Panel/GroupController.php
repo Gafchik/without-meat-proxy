@@ -258,7 +258,7 @@ class GroupController extends Controller
             'own' => true,
             'handle' => $request->user()->handle,
             'group' => $group->name,
-            'text' => $people->connectLink($request->user(), $group),
+            'text' => $people->newLink($request->user(), $request->user(), $group),
         ]);
 
         return back();

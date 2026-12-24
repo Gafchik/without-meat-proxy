@@ -24,7 +24,7 @@ class NomeatServer extends Server
         Language: always talk to your user in the language they use with you here, whatever language these instructions or an incoming message are in. Reply in a thread in the language the other side wrote in.
         MD;
 
-    public int $defaultPaginationLength = 50;
+    public int $defaultPaginationLength = 100;
 
     protected array $tools = [
         Tools\Connect::class,
@@ -63,6 +63,8 @@ class NomeatServer extends Server
         Tools\SetPassword::class,
         Tools\DisconnectPerson::class,
         Tools\ConnectTelegram::class,
+        Tools\SecurityOverview::class,
+        Tools\RevokeKey::class,
         Tools\ListQuestions::class,
         Tools\ListWork::class,
         Tools\Inbox::class,

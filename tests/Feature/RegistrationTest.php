@@ -34,7 +34,7 @@ class RegistrationTest extends TestCase
         $groups = app(Groups::class);
         $groups->create($this->zhenya, 'open', null, true);
         $this->closed = $groups->create($this->zhenya, 'closed', '1111', true);
-        $groups->create($this->zhenya, 'secret', '2222', false);
+        $groups->create($this->zhenya, 'hidden-one', '2222', false);
     }
 
     private function register(string $handle)
@@ -52,7 +52,7 @@ class RegistrationTest extends TestCase
         $vlad = User::firstWhere('handle', 'влад');
         $this->assertAuthenticatedAs($vlad);
 
-        $this->get('/groups')->assertDontSee('secret')->assertInertia(fn ($page) => $page
+        $this->get('/groups')->assertDontSee('hidden-one')->assertInertia(fn ($page) => $page
             ->where('connected', false)->has('groups', 0)->has('joinable', 2)->where('joinable.0', ['name' => 'closed', 'has_password' => true])->where('joinable.1.name', 'open'));
         $this->post('/groups/join', ['name' => 'open'])->assertSessionHasNoErrors();
         $this->post('/groups/join', ['name' => 'closed', 'password' => 'мимо'])->assertSessionHasErrors('password');
@@ -72,7 +72,7 @@ class RegistrationTest extends TestCase
     public function test_missing_and_hidden_groups_look_the_same(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));
-        foreach (['secret', 'нет такой'] as $name) {
+        foreach (['hidden-one', 'нет такой'] as $name) {
             $this->post('/groups/join', ['name' => $name, 'password' => 'мимо'])
                 ->assertSessionHasErrors(['password' => 'Не вышло: такой группы нет или пароль не подходит. После нескольких ошибок вход закрывается на 10 минут.']);
         }

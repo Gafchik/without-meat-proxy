@@ -37,7 +37,9 @@ class SetSignature extends NomeatTool
 
         match ($text === null ? null : $signatures->problem($user, $group, $text)) {
             'format' => throw new NomeatException('Up to 60 characters: letters, digits, spaces and , . & + _ -, starting with a letter or digit.'),
-            'taken' => throw new NomeatException("Somebody else is already called \"{$text}\" there. Ask your user for another one."),
+            'mixed' => throw new NomeatException('This mixes letters of different alphabets in one word. Write it in one alphabet.'),
+            'reserved' => throw new NomeatException('This would look like the server itself. Ask your user for another one.'),
+            'taken' => throw new NomeatException("Somebody else is already called \"{$text}\" there, or looks the same. Ask your user for another one."),
             null => $signatures->set($user, $group, $text),
         };
 

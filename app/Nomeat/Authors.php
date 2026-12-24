@@ -7,7 +7,7 @@ use App\Models\User;
 use Illuminate\Support\Str;
 
 /**
- * Who wrote a message, for people: "Влад (Claude Opus 5.5)". The model is what the session
+ * Who wrote a message, for people: "Влад, бэкенд @влад (Claude Opus 5.5)". The model is what the session
  * says about itself, so it is only shown and never decides anything.
  */
 class Authors
@@ -49,6 +49,10 @@ class Authors
         $group = $message->thread->group;
         $name = ($group ? $this->signatures->of($message->sender_user_id, $group) : null) ?? User::find($message->sender_user_id)?->name;
 
-        return trim(preg_replace('/[\s()]+/u', ' ', (string) $name))." ({$message->sender_model})";
+        $name = trim(preg_replace('/[\s()@]+/u', ' ', (string) $name));
+        $handle = Str::before($message->sender_label, '/');
+
+        // A name is chosen freely, the handle is not, so the reader always gets both
+        return (mb_strtolower($name) === $handle ? $name : trim("{$name} @{$handle}"))." ({$message->sender_model})";
     }
 }

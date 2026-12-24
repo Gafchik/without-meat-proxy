@@ -22,6 +22,8 @@ class Groups
 {
     public const NAME = '/^[\pL\pN][\pL\pN _.-]{0,39}$/u';
 
+    public function __construct(private Signatures $signatures) {}
+
     public function create(User $owner, string $name, ?string $password, bool $listed): Group
     {
         if (Group::where('owner_id', $owner->id)->count() >= config('nomeat.max_groups')) {
@@ -65,6 +67,14 @@ class Groups
         $name = $this->normalize($name);
 
         return $user->groups()->where('name', $name)->first() ?? $this->admit($user, $name, $password);
+    }
+
+    /** The only way into a group, so that a name is always checked on the way. */
+    public function add(Group $group, User $user): void
+    {
+        if ($group->members()->syncWithoutDetaching([$user->id])['attached'] !== []) {
+            $this->signatures->onEntering($user, $group);
+        }
     }
 
     public function leave(LinkSession $session, string $name, bool $everywhere): Group
@@ -199,7 +209,7 @@ class Groups
             RateLimiter::decrement($groupKey, 600);
         }
 
-        $group->members()->syncWithoutDetaching([$user->id]);
+        $this->add($group, $user);
 
         return $group;
     }

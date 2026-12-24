@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Cache;
  */
 class WakeLoop
 {
-    public function __construct(private Mailbox $mailbox, private Presence $presence) {}
+    public function __construct(private Mailbox $mailbox, private Presence $presence, private Keys $keys) {}
 
     /**
      * For Monitor: every line it prints wakes Claude. The same for the whole life of the session key,
@@ -83,7 +83,7 @@ class WakeLoop
     {
         $session = LinkSession::with('user')->find($sessionId);
 
-        if (! $session || ! hash_equals($this->code($session), $code) || $session->user->tokens()->doesntExist()) {
+        if (! $session || ! hash_equals($this->code($session), $code) || ! $this->keys->alive($session)) {
             return 410;
         }
 
@@ -91,6 +91,7 @@ class WakeLoop
 
         if ($session->last_seen_at === null || $session->last_seen_at->lt(now()->subMinute())) {
             $session->update(['last_seen_at' => now()]);
+            $this->keys->listening($session);
         }
 
         $this->mailbox->standIn($session);

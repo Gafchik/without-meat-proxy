@@ -10,10 +10,13 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/** Adding people and managing their access. A person is managed only by whoever added them. */
+/**
+ * Adding people and managing their access. Whoever added a person helps them in and manages the account until
+ * they have come in themselves. After that the account is theirs alone, and the others can only stop sharing groups.
+ */
 class People
 {
-    public function __construct(private Groups $groups, private Signatures $signatures) {}
+    public function __construct(private Groups $groups, private Signatures $signatures, private Keys $keys, private Journal $journal) {}
 
     /** @return Collection<int, array<string, mixed>> the viewer, people they added and people they share a group with */
     public function visibleTo(User $me): Collection
@@ -23,19 +26,20 @@ class People
         return User::query()
             ->where(fn (Builder $q) => $q
                 ->whereKey($me->id)
-                ->orWhere('invited_by', $me->id)
+                // Without a common group, somebody who is on their own now is a stranger again
+                ->orWhere(fn (Builder $q) => $q->where('invited_by', $me->id)->whereNull('claimed_at'))
                 ->orWhereHas('groups', fn (Builder $q) => $q->whereKey($mine)))
             ->with(['groups' => fn ($q) => $q->whereKey($mine)->orderBy('name')])
             ->withCount('tokens')->orderBy('handle')->get()
             ->map(fn (User $user) => [
                 'id' => $user->id,
                 'handle' => $user->handle,
-                'name' => $this->manages($me, $user) ? $user->name : $this->signatures->seenBy($me, $user),
+                'name' => $user->is($me) || $this->manages($me, $user) ? $user->name : $this->signatures->seenBy($me, $user),
                 'groups' => $user->groups->pluck('name'),
                 'is_me' => $user->is($me),
-                'is_mine' => $user->invited_by === $me->id,
-                // How somebody else's guest is set up is not this viewer's business
-                ...($this->manages($me, $user) ? [
+                'is_mine' => $this->manages($me, $user),
+                // How somebody else is set up is not this viewer's business
+                ...($user->is($me) || $this->manages($me, $user) ? [
                     'is_admin' => $user->is_admin,
                     'connected' => $user->tokens_count > 0,
                 ] : []),
@@ -49,12 +53,58 @@ class People
             throw new NomeatException('Your user has already added '.config('nomeat.max_invited').' people, which is the limit. Others can register on the site themselves.');
         }
 
+        $name = trim((string) $name) ?: $handle;
+
+        if ($name !== $handle && $this->signatures->shape($name) !== null) {
+            throw new NomeatException('The name to show: up to 60 characters; letters of one alphabet, digits, spaces and , . & + _ -, starting with a letter or digit, and not a name of the server.');
+        }
+
         return DB::transaction(function () use ($by, $handle, $name, $groupIds) {
-            $user = User::create(['handle' => $handle, 'name' => $name ?? $handle, 'invited_by' => $by->id]);
-            $user->groups()->attach($groupIds);
+            $user = User::create(['handle' => $handle, 'name' => $name, 'invited_by' => $by->id]);
+            Group::findMany($groupIds)->each(fn (Group $group) => $this->groups->add($group, $user));
 
             return $user;
         });
+    }
+
+    /** @return 'format'|'mixed'|'reserved'|'taken'|null what is wrong with a handle for somebody new */
+    public function handleProblem(string $handle): ?string
+    {
+        return match (true) {
+            preg_match(User::HANDLE, $handle) !== 1 => 'format',
+            Names::mixed($handle) => 'mixed',
+            Names::reserved($handle) => 'reserved',
+            // The handle of a deleted account stays taken too, only nobody can read it any more
+            User::whereIn('skeleton', [Names::skeleton($handle), $this->buried($handle)])->exists() => 'taken',
+            default => null,
+        };
+    }
+
+    /** What is left of a handle when its account is deleted: enough to keep others from taking it. */
+    public function buried(string $handle): string
+    {
+        return 'x:'.hash_hmac('sha256', Names::skeleton($handle), config('app.key'));
+    }
+
+    /** Whoever added a person may set the account up again, but only until the person has come in. */
+    public function manages(User $by, User $user): bool
+    {
+        return $user->invited_by === $by->id && $user->claimed_at === null;
+    }
+
+    /** Same answer for "missing", "added by someone else" and "on their own now", so people cannot be probed. */
+    public function managed(User $by, string $handle): User
+    {
+        return User::where('invited_by', $by->id)->whereNull('claimed_at')->where('handle', $handle)->first()
+            ?? throw new NomeatException("Your user cannot manage \"{$handle}\". That is possible only for people your user added, and only until they come in themselves: after that the account is theirs alone. To stop sharing a group with somebody, use remove_from_group; whoever lost access restores it with a spare code or through whoever runs the server.");
+    }
+
+    /** The person came in: set a password, or their chat used the key. */
+    public function claimed(User $user): void
+    {
+        if ($user->claimed_at === null) {
+            $user->update(['claimed_at' => now()]);
+        }
     }
 
     /** Shown once on the page behind a connect link; never given to Claude. */
@@ -68,22 +118,31 @@ class People
         return rtrim(config('app.url'), '/').'/mcp';
     }
 
-    /** A lost key should stop working, but one's own open chats must not. */
-    public function revokeKeys(User $by, User $user): void
+    /** For one's own next computer the other keys go on working; for somebody being set up a lost key should not. */
+    public function newLink(User $by, User $user, ?Group $group = null, bool $only = false): string
     {
         if (! $user->is($by)) {
-            $user->tokens()->delete();
+            $this->keys->revoke($user);
         }
+
+        $this->journal->add($by, 'link_created', $user->is($by) ? [] : ['for' => $user->handle]);
+
+        return $this->connectLink($user, $group, $only);
     }
 
-    /** One-time link that connects nomeat: Claude can follow it by itself, and a person gets a page. A newer link replaces the older one. */
-    public function connectLink(User $user, ?Group $group = null): string
+    /**
+     * One-time link that connects nomeat. A newer link replaces the older one.
+     *
+     * @param  bool  $only  the key will open only this group
+     */
+    public function connectLink(User $user, ?Group $group = null, bool $only = false): string
     {
         $code = Str::random(48);
-        Cache::put($this->linkKey($code), $user->id, now()->addHours(config('nomeat.setup_hours')));
-        Cache::put($this->latestKey($user), $this->linkKey($code), now()->addHours(config('nomeat.setup_hours')));
-
-        Cache::put($this->linkKey($code).':group', $group?->id, now()->addHours(config('nomeat.setup_hours')));
+        $until = now()->addHours(config('nomeat.setup_hours'));
+        Cache::put($this->linkKey($code), $user->id, $until);
+        Cache::put($this->latestKey($user), $this->linkKey($code), $until);
+        Cache::put($this->linkKey($code).':group', $group?->id, $until);
+        Cache::put($this->linkKey($code).':only', $only && $group !== null, $until);
 
         return url("/connect/{$code}");
     }
@@ -102,13 +161,26 @@ class People
     }
 
     /** Gives the key out once. */
-    public function useLink(string $code): ?string
+    public function useLink(string $code, ?string $device = null): ?string
     {
         $user = $this->linkOwner($code);
+        $only = Cache::get($this->linkKey($code).':only', false);
+        $group = $this->linkGroup($code);
 
-        return $user && Cache::pull($this->linkKey($code)) !== null ? $user->createToken('claude')->plainTextToken : null;
+        // The person has left the group meanwhile: a limited key must not turn into an unlimited one
+        if (! $user || ($only && ! $group) || Cache::pull($this->linkKey($code)) === null) {
+            return null;
+        }
+
+        return $this->keys->issue($user, $device, $only ? [$group->id] : null);
     }
 
+    public function forgetLinks(User $user): void
+    {
+        Cache::forget($this->latestKey($user));
+    }
+
+    /** For whoever runs the server, and for people who have not come in yet. */
     public function revokePanel(User $user): void
     {
         // Not null: without any password a person may get their own link to the panel
@@ -118,17 +190,12 @@ class People
     /** The person's messages stay in other people's threads, so the account itself is kept. */
     public function disconnect(User $user): void
     {
+        $this->keys->revoke($user);
         DB::transaction(function () use ($user) {
-            $user->tokens()->delete();
             $user->update(['is_admin' => false, 'password' => Str::random(40), 'telegram_id' => null]);
             $user->groups()->get()->reject(fn (Group $group) => $group->owner_id === $user->id)->each(fn (Group $group) => $this->groups->remove($group, $user));
         });
-        Cache::forget($this->latestKey($user));
-    }
-
-    private function manages(User $me, User $user): bool
-    {
-        return $user->is($me) || $user->invited_by === $me->id;
+        $this->forgetLinks($user);
     }
 
     private function linkKey(string $code): string

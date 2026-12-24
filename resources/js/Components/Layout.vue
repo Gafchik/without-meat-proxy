@@ -24,9 +24,9 @@ onUnmounted(router.on('flash', ({ detail }) => {
   <header class="border-b border-zinc-200 dark:border-zinc-800">
     <div class="mx-auto flex max-w-4xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
       <Link href="/groups" class="font-semibold">🥦 nomeat</Link>
-      <nav class="flex gap-1 text-sm">
+      <nav class="flex flex-wrap gap-1 text-sm">
         <Link
-          v-for="[href, label] in [['/questions', 'Ждут тебя'], ['/groups', 'Группы'], ['/sessions', 'Чаты'], ['/people', 'Люди']]" :key="href" :href="href"
+          v-for="[href, label] in [['/questions', 'Ждут тебя'], ['/groups', 'Группы'], ['/sessions', 'Чаты'], ['/people', 'Люди'], ['/security', 'Безопасность']]" :key="href" :href="href"
           class="rounded-lg px-3 py-1.5" :class="page.url.startsWith(href) ? 'bg-zinc-200 dark:bg-zinc-800' : 'hover:bg-zinc-100 dark:hover:bg-zinc-900'"
           :aria-current="page.url.startsWith(href) ? 'page' : undefined"
         >{{ label }}<span v-if="href === '/questions' && page.props.waiting" class="ml-1.5 rounded-full bg-green-700 px-1.5 text-xs text-white">{{ page.props.waiting }}</span></Link>
@@ -43,11 +43,18 @@ onUnmounted(router.on('flash', ({ detail }) => {
       <span class="flex-1">{{ notice }}</span>
       <button type="button" class="btn btn-plain -my-1.5" @click="notice = null">Понятно</button>
     </div>
+    <p v-if="page.props.no_codes && !page.url.startsWith('/security')" class="card mb-6 p-4 text-sm">Сохрани запасные коды: если забудешь пароль, без них не войти. <Link href="/security" class="underline">Создать коды</Link></p>
     <slot />
   </main>
 
-  <Modal v-model="showSecret" :title="secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : secret?.invite ? `Приглашение в «${secret.group}»` : secret?.own ? `Подключить чат к «${secret.group}»` : `Ссылка для подключения: ${secret?.handle}`">
-    <div class="space-y-4">
+  <Modal v-model="showSecret" :title="secret?.kind === 'codes' ? 'Запасные коды' : secret?.kind === 'panel' ? `Доступ в панель: ${secret.handle}` : secret?.invite ? `Приглашение в «${secret.group}»` : secret?.own ? `Подключить чат к «${secret.group}»` : `Ссылка для подключения: ${secret?.handle}`">
+    <div v-if="secret.kind === 'codes'" class="space-y-4">
+      <p class="text-sm">Сохрани их там, где не потеряешь: в менеджере паролей или на бумаге. Если забудешь пароль или потеряешь телефон, войдёшь по такому коду. Каждый работает один раз.</p>
+      <CopyBox :text="secret.codes.join('  ')" />
+      <p class="muted">Показываю один раз. Новые коды можно сделать в разделе «Безопасность».</p>
+      <button type="button" class="btn btn-main" @click="showSecret = false">Сохранил</button>
+    </div>
+    <div v-else class="space-y-4">
       <p v-if="secret.kind === 'panel'" class="text-sm">Отправь ссылку этому человеку. По ней он сам задаст пароль. Ссылка сработает один раз и живёт сутки.</p>
       <p v-else-if="secret.own" class="text-sm">Вставь это сообщение в любой чат Claude Code или Codex на своём компьютере. Он подключится и зайдёт в «{{ secret.group }}». Если nomeat там ещё не было, он добавит его и попросит вставить то же сообщение в новый чат.</p>
       <p v-else-if="secret.invite" class="text-sm">Отправь это сообщение одному человеку, а он вставит его в свой чат. Если у него уже есть аккаунт, он войдёт под ним, если нет, сам выберет имя. Пароль группы не нужен.</p>

@@ -25,6 +25,9 @@ class SocketServer
     /** Another chat took the name. */
     public const CLOSE_REPLACED = 4001;
 
+    /** The key of this computer was taken away. */
+    public const CLOSE_REVOKED = 4002;
+
     public const CLOSE_BAD_TICKET = 4003;
 
     private const PING_EVERY = 20;
@@ -40,6 +43,7 @@ class SocketServer
         private Mailbox $mailbox,
         private Presence $presence,
         private Tickets $tickets,
+        private Keys $keys,
     ) {}
 
     public function run(): void
@@ -162,6 +166,12 @@ class SocketServer
             return;
         }
 
+        if (! $this->keys->alive($session)) {
+            $this->closeWith($connection, self::CLOSE_REVOKED, 'the key was revoked');
+
+            return;
+        }
+
         $this->mailbox->standIn($session);
         $messages = $this->mailbox->pendingFor($session)
             ->with('thread', 'attachments')
@@ -191,6 +201,8 @@ class SocketServer
 
             $connection->send("\x89\x00", true);
             $this->presence->mark($id);
+            $session = LinkSession::find($id);
+            $session && $this->keys->listening($session);
         }
     }
 

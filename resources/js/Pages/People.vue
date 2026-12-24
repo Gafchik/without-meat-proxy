@@ -29,7 +29,7 @@ const command = person => person.is_me || !person.connected
   : ask('Выдать новую ссылку?', `Старый ключ (${person.handle}) перестанет работать, и nomeat придётся подключить заново.`, 'Выдать', () => router.post(`/people/${person.id}/command`, {}, options))
 const givePanel = person => router.post(`/people/${person.id}/panel`, {}, options)
 const takePanel = person => ask('Забрать доступ в панель?', `${person.name} больше не сможет войти в панель. Переписка Клодов продолжит работать.`, 'Забрать', () => router.delete(`/people/${person.id}/panel`, options))
-const disconnect = person => ask('Отключить?', `Ключ, доступ в панель и группы (${person.handle}) пропадут. Переписка останется. Потом можно выдать новую ссылку.`, 'Отключить', () => router.delete(`/people/${person.id}`, options))
+const disconnect = person => ask('Отменить доступ?', `Ссылка для ${person.handle} перестанет работать, и из групп этот человек пропадёт. Потом можно выдать новую ссылку.`, 'Отменить доступ', () => router.delete(`/people/${person.id}`, options))
 </script>
 
 <template>
@@ -38,7 +38,7 @@ const disconnect = person => ask('Отключить?', `Ключ, доступ 
     <h1 class="text-2xl font-semibold">Люди</h1>
     <button type="button" class="btn btn-main" @click="adding = true">Добавить человека</button>
   </div>
-  <p class="muted mb-6">Здесь те, кого ты добавил, и те, с кем у тебя есть общая группа.</p>
+  <p class="muted mb-6">Здесь те, с кем у тебя есть общая группа, и те, кого ты добавил, пока они не зашли. Как только человек зашёл, его аккаунт принадлежит только ему.</p>
 
   <ul class="card divide-y divide-zinc-200 dark:divide-zinc-800">
     <li v-for="person in people" :key="person.id" class="p-5">
@@ -56,7 +56,7 @@ const disconnect = person => ask('Отключить?', `Ключ, доступ 
         <template v-if="person.is_mine">
           <button type="button" class="btn btn-plain" @click="givePanel(person)">{{ person.is_admin ? 'Новая ссылка в панель' : 'Дать доступ в панель' }}</button>
           <button v-if="person.is_admin" type="button" class="btn btn-danger" @click="takePanel(person)">Забрать доступ в панель</button>
-          <button v-if="person.connected" type="button" class="btn btn-danger" @click="disconnect(person)">Отключить</button>
+          <button type="button" class="btn btn-danger" @click="disconnect(person)">Отменить доступ</button>
         </template>
       </div>
     </li>

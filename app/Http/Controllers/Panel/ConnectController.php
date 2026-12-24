@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
+use App\Nomeat\Authors;
 use App\Nomeat\Invites;
 use App\Nomeat\NomeatException;
 use App\Nomeat\People;
@@ -69,17 +70,21 @@ class ConnectController extends Controller
     }
 
     /** For the command from the instructions: the key goes from here into the settings, past the chat. */
-    public function key(Request $request, string $code): TextResponse
+    public function key(Request $request, string $code, Authors $authors): TextResponse
     {
-        if ($this->invites->find($code)) {
+        $device = (string) $request->string('device') ?: $authors->program($request->userAgent());
+
+        if ($this->invites->knows($code)) {
+            $open = $this->invites->find($code) !== null;
+
             try {
-                return $this->text($this->invites->register($code, (string) $request->string('handle'), (string) $request->input('password')));
+                return $this->text($this->invites->register($code, (string) $request->string('handle'), (string) $request->input('password'), $device));
             } catch (NomeatException $e) {
-                return $this->text($e->getMessage(), 422);
+                return $this->text($e->getMessage(), $open ? 422 : 404);
             }
         }
 
-        $key = $this->people->useLink($code);
+        $key = $this->people->useLink($code, $device);
 
         return $key ? $this->text($key) : $this->text('This link was already used or is older than a day. Ask for a new one.', 404);
     }

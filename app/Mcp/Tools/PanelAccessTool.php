@@ -12,7 +12,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('panel_access')]
-#[Description('For your own user, who has never had a password: call it without a handle and get a link to the web panel, where they set one and manage their groups; if they prefer to type the password in this chat, use set_password. For others: gives a person added by your user access to the web panel and to the tools that manage groups and people, or takes it away. Giving it again makes a new link for a forgotten password. Call it only when your user asks.')]
+#[Description('For your own user, who has never had a password: call it without a handle and get a link to the web panel, where they set one and manage their groups; if they prefer to type the password in this chat, use set_password. For others: gives a person added by your user access to the web panel and to the tools that manage groups and people, or takes it away; that works only until the person has come in themselves. Call it only when your user asks.')]
 class PanelAccessTool extends AdminTool
 {
     protected function run(Request $request, User $user): array
@@ -23,7 +23,7 @@ class PanelAccessTool extends AdminTool
 
         // Only the first password: whoever got hold of a key must not be able to replace it
         if ($user->password !== null) {
-            throw new NomeatException('Your user already had a password for the web panel. If it is forgotten or the access was taken away, only the person who added them or whoever runs the server can make a new link.');
+            throw new NomeatException('Your user already had a password for the web panel. If it is forgotten, they set a new one at '.rtrim((string) config('app.url'), '/').'/recover with one of their spare codes. Without a code only whoever runs the server can help.');
         }
 
         return $this->given($user);

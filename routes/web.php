@@ -5,6 +5,7 @@ use App\Http\Controllers\Panel\ConnectController;
 use App\Http\Controllers\Panel\GroupController;
 use App\Http\Controllers\Panel\PersonController;
 use App\Http\Controllers\Panel\QuestionController;
+use App\Http\Controllers\Panel\SecurityController;
 use App\Http\Controllers\Panel\SessionController;
 use Illuminate\Support\Facades\Route;
 
@@ -17,10 +18,12 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->name('login');
     Route::post('/login', [AuthController::class, 'login']);
     Route::get('/register', [AuthController::class, 'registration']);
-    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:20,1');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:visitors');
+    Route::get('/recover', [AuthController::class, 'recovery']);
+    Route::post('/recover', [AuthController::class, 'recover'])->middleware('throttle:visitors');
 });
 
-Route::middleware('throttle:20,1')->group(function () {
+Route::middleware('throttle:visitors')->group(function () {
     Route::get('/setup/{token}', [AuthController::class, 'setup']);
     Route::post('/setup/{token}', [AuthController::class, 'savePassword']);
     Route::get('/connect/{code}', [ConnectController::class, 'show']);
@@ -55,6 +58,16 @@ Route::middleware(['auth', 'admin'])->group(function () {
 
     Route::get('/sessions', [SessionController::class, 'index']);
     Route::delete('/sessions/{id}', [SessionController::class, 'destroy']);
+
+    Route::get('/security', [SecurityController::class, 'index']);
+    Route::delete('/security/keys', [SecurityController::class, 'revokeKeys']);
+    Route::delete('/security/keys/{id}', [SecurityController::class, 'revokeKey']);
+    Route::put('/security/password', [SecurityController::class, 'changePassword']);
+    Route::post('/security/sign-out', [SecurityController::class, 'signOutElsewhere']);
+    Route::post('/security/codes', [SecurityController::class, 'newCodes']);
+    Route::post('/security/second-factor', [SecurityController::class, 'startSecondFactor']);
+    Route::put('/security/second-factor', [SecurityController::class, 'enableSecondFactor']);
+    Route::delete('/security/second-factor', [SecurityController::class, 'disableSecondFactor']);
 
     Route::get('/people', [PersonController::class, 'index']);
     Route::post('/people', [PersonController::class, 'store']);

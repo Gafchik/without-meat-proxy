@@ -25,22 +25,23 @@ class AddPerson extends AdminTool
         ]);
         $handle = mb_strtolower(trim($data['handle'], " @\t\n"));
 
-        if (preg_match(User::HANDLE, $handle) !== 1) {
-            throw new NomeatException('Handle: letters, digits, dot, hyphen or underscore, no spaces, up to 40 characters.');
-        }
+        $people = app(People::class);
 
-        if (User::where('handle', $handle)->exists()) {
-            throw new NomeatException("The handle \"{$handle}\" is taken. If this is the same person, they need no new account: they join a group with its name and password. Otherwise ask your user for another handle.");
-        }
+        match ($people->handleProblem($handle)) {
+            'format' => throw new NomeatException('Handle: letters, digits, dot, hyphen or underscore, no spaces, up to 40 characters.'),
+            'mixed' => throw new NomeatException("The handle \"{$handle}\" mixes letters of different alphabets in one word. Write it in one alphabet."),
+            'reserved' => throw new NomeatException("The handle \"{$handle}\" would look like the server itself. Ask your user for another one."),
+            'taken' => throw new NomeatException("The handle \"{$handle}\", or one that looks like it, is taken. If this is the same person, they need no new account: they join a group with its name and password. Otherwise ask your user for another handle."),
+            null => null,
+        };
 
         $ids = array_map(fn (string $name) => app(Groups::class)->owned($user, $name)->id, $data['groups'] ?? []);
-        $people = app(People::class);
         $person = $people->add($user, $handle, $data['name'] ?? null, array_values(array_unique($ids)));
 
         return [
             'added' => $person->handle,
             'groups' => $person->groups()->orderBy('name')->pluck('name'),
-            ...$this->link($people->connectLink($person)),
+            ...$this->link($people->newLink($user, $person)),
         ];
     }
 

@@ -4,24 +4,30 @@ namespace App\Http\Controllers\Panel;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Nomeat\Network;
 use App\Nomeat\PanelAccess;
+use App\Nomeat\People;
+use App\Nomeat\SecondFactor;
+use App\Nomeat\SignIn;
+use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class AuthController extends Controller
 {
-    private const PASSWORD = ['required', 'string', 'min:10', 'max:200', 'confirmed'];
+    public const PASSWORD = ['required', 'string', 'min:10', 'max:200', 'confirmed'];
 
-    private const TAKEN = 'Такое имя уже занято. Если это ты и подключался через чат, попроси его: «дай ссылку на панель nomeat».';
+    private const TAKEN = 'Такое или очень похожее имя уже занято. Если это ты и подключался через чат, попроси его: «дай ссылку на панель nomeat».';
 
-    private const PASSWORD_MESSAGES = ['password.min' => 'Минимум 10 символов.', 'password.confirmed' => 'Пароли не совпадают.', 'password.*' => 'Введи пароль.'];
+    public const PASSWORD_MESSAGES = ['password.min' => 'Минимум 10 символов.', 'password.confirmed' => 'Пароли не совпадают.', 'password.*' => 'Введи пароль.'];
+
+    public function __construct(private SignIn $signIn, private People $people) {}
 
     public function show(): Response
     {
@@ -35,61 +41,81 @@ class AuthController extends Controller
         return Inertia::render('Register');
     }
 
-    public function register(Request $request): RedirectResponse
+    public function register(Request $request, SecondFactor $second): RedirectResponse
     {
         abort_unless(config('nomeat.registration'), 404);
 
         $request->merge(['handle' => mb_strtolower(trim((string) $request->input('handle')))]);
         $data = $request->validate([
-            'handle' => ['required', 'string', 'regex:'.User::HANDLE, Rule::unique('users', 'handle')],
+            'handle' => ['required', 'string', $this->handleRule(...)],
             'password' => self::PASSWORD,
         ], [
             'handle.required' => 'Придумай имя.',
-            'handle.unique' => self::TAKEN,
-            'handle.*' => 'До 40 символов, без пробелов: буквы, цифры, точка, дефис, подчёркивание.',
             ...self::PASSWORD_MESSAGES,
         ]);
 
         // Counted only for a finished form, so typos do not use the attempts up
-        if (RateLimiter::hit('panel-register:'.$request->ip(), 3600) > config('nomeat.registrations_per_address')
+        if (RateLimiter::hit('panel-register:'.Network::current(), 3600) > config('nomeat.registrations_per_address')
             || RateLimiter::hit('panel-register', 86400) > config('nomeat.registrations_per_day')) {
             throw ValidationException::withMessages(['handle' => 'Слишком много регистраций. Попробуй позже.']);
         }
 
         try {
-            $user = User::create([...$data, 'name' => $data['handle'], 'is_admin' => true]);
+            $user = User::create([...$data, 'name' => $data['handle'], 'is_admin' => true, 'claimed_at' => now()]);
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['handle' => self::TAKEN]);
         }
 
-        Auth::login($user, remember: true);
-        $request->session()->regenerate();
+        $this->signIn->enter($user);
 
-        // Somebody who came from an invitation goes back to it
+        // Somebody who came from an invitation goes back to it, and there is no place for the codes there
+        if (redirect()->getIntendedUrl() === null) {
+            Inertia::flash('secret', ['kind' => 'codes', 'codes' => $second->newCodes($user)]);
+        }
+
         return redirect()->intended('/groups');
     }
 
     public function login(Request $request): RedirectResponse
     {
         $data = $request->validate(
-            ['handle' => ['required', 'string', 'max:40'], 'password' => ['required', 'string', 'max:200']],
-            ['handle.*' => 'Введи имя.', 'password.*' => 'Введи пароль.'],
+            ['handle' => ['required', 'string', 'max:40'], 'password' => ['required', 'string', 'max:200'], 'code' => ['nullable', 'string', 'max:20']],
+            ['handle.*' => 'Введи имя.', 'password.*' => 'Введи пароль.', 'code.*' => 'Введи код.'],
         );
-        $handle = mb_strtolower(trim($data['handle']));
-        $key = 'panel-login:'.$handle.'|'.$request->ip();
 
-        if (RateLimiter::hit($key, 60) > 5) {
-            throw ValidationException::withMessages(['password' => 'Слишком много попыток. Подожди минуту.']);
+        $result = $this->signIn->attempt(mb_strtolower(trim($data['handle'])), $data['password'], $data['code'] ?? null);
+
+        if (is_string($result)) {
+            throw ValidationException::withMessages(match ($result) {
+                'often' => ['password' => 'Слишком много попыток. Подожди и попробуй позже.'],
+                'wrong' => ['password' => 'Имя или пароль не подходят.'],
+                'code' => ['code' => 'Введи код из приложения или один из запасных.'],
+                'wrong_code' => ['code' => 'Код не подошёл.'],
+            });
         }
-
-        if (! Auth::attempt(['handle' => $handle, 'password' => $data['password'], 'is_admin' => true], remember: true)) {
-            throw ValidationException::withMessages(['password' => 'Имя или пароль не подходят.']);
-        }
-
-        RateLimiter::clear($key);
-        $request->session()->regenerate();
 
         return redirect()->intended('/groups');
+    }
+
+    public function recovery(): Response
+    {
+        return Inertia::render('Recover');
+    }
+
+    public function recover(Request $request): RedirectResponse
+    {
+        $data = $request->validate(
+            ['handle' => ['required', 'string', 'max:40'], 'code' => ['required', 'string', 'max:40'], 'password' => self::PASSWORD],
+            ['handle.*' => 'Введи имя.', 'code.*' => 'Введи запасной код.', ...self::PASSWORD_MESSAGES],
+        );
+
+        if (! $this->signIn->recover(mb_strtolower(trim($data['handle'])), $data['code'], $data['password'])) {
+            throw ValidationException::withMessages(['code' => 'Имя или код не подходят, либо было слишком много попыток. Каждый код работает один раз.']);
+        }
+
+        Inertia::flash('notice', 'Новый пароль сохранён, на других устройствах вход закончился. Если старый мог узнать кто-то ещё, отзови здесь и ключи компьютеров.');
+
+        return redirect('/security');
     }
 
     public function logout(Request $request): RedirectResponse
@@ -118,9 +144,20 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['password' => 'Ссылка уже использована или устарела. Попроси новую.']);
         }
 
-        Auth::login($user, remember: true);
-        $request->session()->regenerate();
+        // Known from earlier: somebody who only forgot the password should look at the keys as well
+        if ($user->tokens()->exists()) {
+            Inertia::flash('notice', 'Пароль сохранён. Если к твоим чатам мог подключиться кто-то ещё, проверь ключи в разделе «Безопасность».');
+        }
+
+        $this->signIn->enter($user);
 
         return redirect('/groups');
+    }
+
+    private function handleRule(string $attribute, mixed $value, Closure $fail): void
+    {
+        if ($problem = $this->people->handleProblem((string) $value)) {
+            $fail($problem === 'taken' ? self::TAKEN : PersonController::HANDLE_PROBLEMS[$problem]);
+        }
     }
 }

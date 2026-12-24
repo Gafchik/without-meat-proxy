@@ -102,7 +102,7 @@ class ManagementTest extends TestCase
             $this->tool($this->vlad, $tool, $args)->assertHasErrors()->assertSee('Only the creator');
         }
         foreach (['женя', 'олег', 'никого'] as $handle) {
-            $this->tool($this->vlad, DisconnectPerson::class, ['handle' => $handle, 'confirm' => true])->assertHasErrors()->assertSee('has not added anyone');
+            $this->tool($this->vlad, DisconnectPerson::class, ['handle' => $handle, 'confirm' => true])->assertHasErrors()->assertSee('cannot manage');
             $this->tool($this->vlad, ConnectLink::class, ['handle' => $handle, 'confirm' => true])->assertHasErrors();
             $this->tool($this->vlad, PanelAccessTool::class, ['handle' => $handle, 'allow' => true, 'confirm' => true])->assertHasErrors();
         }

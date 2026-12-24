@@ -37,9 +37,8 @@ class ConnectLink extends AdminTool
         }
 
         $people = app(People::class);
-        $people->revokeKeys($user, $person);
 
-        return ['for' => $person->handle, ...$this->link($people->connectLink($person, $group), $group?->name)];
+        return ['for' => $person->handle, ...$this->link($people->newLink($user, $person, $group), $group?->name)];
     }
 
     public function schema(JsonSchema $schema): array

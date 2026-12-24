@@ -10,14 +10,14 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('disconnect_person')]
-#[Description('Cuts a person added by your user off this server: their key, panel access and groups. Call it only when your user asks.')]
+#[Description('Takes back the access of a person your user added who has not come in yet: the link, the key and the groups. Whoever has come in owns their account; remove_from_group stops sharing a group with them. Call it only when your user asks.')]
 class DisconnectPerson extends AdminTool
 {
     protected function manage(Request $request, User $user): array
     {
         $person = $this->invited($request, $user);
 
-        if ($stop = $this->unconfirmed($request, "{$person->handle} loses the key, panel access and all groups they did not create. Old threads stay. They can be let in again later with connect_link.")) {
+        if ($stop = $this->unconfirmed($request, "{$person->handle} can no longer come in with the link they got and is out of all groups. They can be let in again later with connect_link.")) {
             return $stop;
         }
 

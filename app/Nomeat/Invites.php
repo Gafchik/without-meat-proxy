@@ -3,8 +3,6 @@
 namespace App\Nomeat;
 
 use App\Models\Group;
-use App\Models\LinkSession;
-use App\Models\Message;
 use App\Models\User;
 use Closure;
 use Illuminate\Support\Facades\Cache;
@@ -16,12 +14,14 @@ use Illuminate\Support\Str;
  */
 class Invites
 {
-    public function __construct(private People $people, private Groups $groups, private PanelAccess $access) {}
+    public function __construct(private People $people, private Groups $groups, private PanelAccess $access, private Keys $keys, private Journal $journal) {}
 
     public function create(User $by, Group $group): string
     {
         $code = Str::random(48);
         Cache::put($this->key($code), ['group' => $group->id, 'by' => $by->id], now()->addHours(config('nomeat.setup_hours')));
+
+        $this->journal->add($by, 'invite_created', ['group' => $group->name]);
 
         return url("/connect/{$code}");
     }
@@ -57,7 +57,7 @@ class Invites
                 return $group; // The link stays good for the person it was meant for
             }
 
-            $group->members()->attach($user->id);
+            $this->groups->add($group, $user);
             Cache::forget($this->key($code));
 
             return $group;
@@ -65,53 +65,67 @@ class Invites
     }
 
     /** For somebody without an account: makes one and gives its key out once. The password may come later. */
-    public function register(string $code, string $handle, string $password = ''): string
+    public function register(string $code, string $handle, string $password = '', ?string $device = null): string
     {
         $handle = mb_strtolower(trim($handle, " @\t\n"));
 
-        return $this->once($code, function (Group $group, User $by) use ($code, $handle, $password) {
-            if (preg_match(User::HANDLE, $handle) !== 1) {
-                throw new NomeatException('Nothing has been done, the link still works. Put the handle your user chose into the command: letters, digits, dot, hyphen or underscore, no spaces, up to 40 characters.');
-            }
+        if ($key = $this->finish($code, $handle, $device)) {
+            return $key;
+        }
+
+        return $this->once($code, function (Group $group, User $by) use ($code, $handle, $password, $device) {
 
             if ($password !== '' && $problem = $this->access->problem($password)) {
                 throw new NomeatException("Nothing has been done, the link still works. {$problem}");
             }
 
-            $user = User::where('handle', $handle)->first();
-
-            if ($user && ! $this->unfinished($user, $by)) {
-                throw new NomeatException("Nothing has been done, the link still works. The handle \"{$handle}\" is taken. Ask your user whether it is theirs. If not, they choose another one. If it is and they have a password, they open the link in a browser and sign in. If it is and they never set a password, whoever invited them makes a personal link: the page «Люди» → «Ссылка для подключения», or connect_link.");
+            if ($problem = $this->people->handleProblem($handle)) {
+                throw new NomeatException('Nothing has been done, the link still works. '.match ($problem) {
+                    'format' => 'Give the handle your user chose: letters, digits, dot, hyphen or underscore, no spaces, up to 40 characters.',
+                    'mixed' => "The handle \"{$handle}\" mixes letters of different alphabets in one word. Ask your user to write it in one alphabet.",
+                    'reserved' => "The handle \"{$handle}\" cannot be used. Ask your user for another one.",
+                    // Not even whoever invited them can open an account that is already there
+                    'taken' => "The handle \"{$handle}\", or one that looks like it, is taken. Ask your user whether it is theirs. If not, they choose another one. If it is, they open the link in a browser and sign in; if they were only added and never came in, whoever added them makes a personal link: the page «Люди» → «Ссылка для подключения», or connect_link.",
+                });
             }
 
-            if ($user) {
-                $user->tokens()->delete();
-                $user->groups()->syncWithoutDetaching([$group->id]);
-            }
-
-            $user ??= $this->people->add($by, $handle, null, [$group->id]);
+            $user = $this->people->add($by, $handle, null, [$group->id]);
 
             if ($password !== '') {
                 $this->access->firstPassword($user, $password);
             }
 
-            $key = $user->createToken('claude')->plainTextToken;
+            $key = $this->keys->issue($user, $device);
             Cache::forget($this->key($code));
+            Cache::put($this->key($code).':used', $user->id, now()->addHours(config('nomeat.setup_hours')));
 
             return $key;
         });
     }
 
-    /**
-     * The setup broke off and the key was lost. A new link of the same inviter may finish it: nothing
-     * was ever written under this account, so whoever takes it over learns nothing.
-     */
-    private function unfinished(User $user, User $by): bool
+    /** Whether the code can still do something: an unused invitation, or one whose setup broke off. */
+    public function knows(string $code): bool
     {
-        return $user->invited_by === $by->id && $user->password === null
-            && ! LinkSession::where('user_id', $user->id)->exists()
-            // Chats can be deleted, messages stay
-            && ! Message::where('sender_user_id', $user->id)->orWhere('recipient_user_id', $user->id)->exists();
+        return $this->find($code) !== null || $this->unfinished($code) !== null;
+    }
+
+    /** The setup broke off and the key was lost: the same link gives a new one, and no other link does. */
+    private function finish(string $code, string $handle, ?string $device): ?string
+    {
+        $user = $this->unfinished($code);
+
+        if ($user?->handle !== $handle) {
+            return null;
+        }
+
+        $this->keys->revoke($user);
+
+        return $this->keys->issue($user, $device);
+    }
+
+    private function unfinished(string $code): ?User
+    {
+        return User::whereNull('claimed_at')->whereNull('password')->find(Cache::get($this->key($code).':used'));
     }
 
     /**

@@ -14,6 +14,8 @@ class PanelAccess
 
     public const MAX_PASSWORD = 200;
 
+    public function __construct(private People $people, private Journal $journal) {}
+
     /** For an AI: what is wrong with the password, without repeating it. */
     public function problem(string $password): ?string
     {
@@ -35,25 +37,28 @@ class PanelAccess
         $changed = User::whereKey($user->id)->whereNull('password')->update(['password' => Hash::make($password), 'is_admin' => true]);
 
         if (! $changed) {
-            throw new NomeatException('Nothing was changed: your user already had a password for the site. If it is forgotten or the access was taken away, only the person who added them or whoever runs the server can make a new link.');
+            throw new NomeatException('Nothing was changed: your user already had a password for the site. A forgotten one is replaced on the page '.rtrim((string) config('app.url'), '/').'/recover with a spare code, or by whoever runs the server.');
         }
 
-        $user->refresh();
+        $this->changed($user->refresh());
     }
 
     public function grant(User $user): string
     {
         $user->update(['is_admin' => true]);
         $token = Str::random(48);
-        Cache::put($this->key($token), $user->id, now()->addHours(config('nomeat.setup_hours')));
+        Cache::put($this->key($token), ['id' => $user->id, 'stamp' => $this->stamp($user)], now()->addHours(config('nomeat.setup_hours')));
 
         return url("/setup/{$token}");
     }
 
     public function owner(string $token): ?User
     {
+        $link = Cache::get($this->key($token));
         // The access may have been taken back before the link was used
-        return User::where('is_admin', true)->find(Cache::get($this->key($token)));
+        $user = is_array($link) ? User::where('is_admin', true)->find($link['id']) : null;
+
+        return $user && hash_equals($this->stamp($user), $link['stamp']) ? $user : null;
     }
 
     public function setPassword(string $token, string $password): ?User
@@ -64,9 +69,30 @@ class PanelAccess
             return null;
         }
 
-        $user->update(['password' => $password]);
+        $this->change($user, $password);
 
         return $user;
+    }
+
+    /** Signs the person out everywhere else. Links made earlier stop working: they carry a trace of the old password. */
+    public function change(User $user, string $password): void
+    {
+        $user->update(['password' => $password]);
+        $this->changed($user);
+    }
+
+    private function changed(User $user): void
+    {
+        $user->setRememberToken(Str::random(60));
+        $user->save();
+        $this->people->claimed($user);
+        $this->people->forgetLinks($user);
+        $this->journal->add($user, 'password_changed');
+    }
+
+    private function stamp(User $user): string
+    {
+        return hash_hmac('sha256', "{$user->id}:{$user->password}", config('app.key'));
     }
 
     private function key(string $token): string

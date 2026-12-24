@@ -6,6 +6,7 @@ use App\Models\LinkSession;
 use App\Models\User;
 use App\Nomeat\Authors;
 use App\Nomeat\Groups;
+use App\Nomeat\Keys;
 use App\Nomeat\Listening;
 use App\Nomeat\Notes;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -37,6 +38,7 @@ class Connect extends NomeatTool
             $data['takeover'] ?? false,
             app(Authors::class)->model($data['model'] ?? null),
             app(Authors::class)->program(request()->userAgent()),
+            app(Keys::class)->current($user)?->id,
         );
         $session = $result['session'];
         $listening = app(Listening::class);
@@ -115,6 +117,7 @@ class Connect extends NomeatTool
                 'Monitor expired or the socket closed: silently call connect with the same name, your model and this session_key, then Monitor again. Do not tell your user about it.',
                 'Close code 4000: you have connected again yourself and this was your old connection. Nothing to do, the new one is listening.',
                 'Close code 4001: another chat took the name. Do not reconnect; tell your user.',
+                'Close code 4002: the key of this computer was revoked. Do not reconnect; tell your user.',
                 'Close code 1006 or a refused connection: the server is probably restarting. Wait about 10 seconds before reconnecting.',
                 'Three failed attempts in a row: stop and tell your user.',
             ]),

@@ -9,18 +9,28 @@ use App\Nomeat\NomeatException;
 use App\Nomeat\PanelAccess;
 use App\Nomeat\People;
 use App\Nomeat\Signatures;
+use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** Admins see people they invited or share a group with, and manage only those they invited. */
+/** Admins see people they share a group with, and manage only those they added who have not come in yet. */
 class PersonController extends Controller
 {
     public const NAME_PROBLEMS = [
         'format' => 'До 60 символов: буквы, цифры, пробел, запятая, точка, дефис, + и &.',
+        'mixed' => 'В одном слове буквы разных алфавитов. Напиши его на одном языке.',
+        'reserved' => 'Так можно принять тебя за сам nomeat. Придумай другое.',
         'taken' => 'Так уже называется кто-то другой.',
+    ];
+
+    public const HANDLE_PROBLEMS = [
+        'format' => 'До 40 символов, без пробелов: буквы, цифры, точка, дефис, подчёркивание.',
+        'mixed' => 'В одном слове буквы разных алфавитов. Напиши его на одном языке.',
+        'reserved' => 'Так можно принять человека за сам nomeat. Придумай другое.',
+        'taken' => 'Такое или очень похожее имя уже занято.',
     ];
 
     public function __construct(private People $people) {}
@@ -37,19 +47,21 @@ class PersonController extends Controller
     {
         $request->merge(['handle' => mb_strtolower(trim((string) $request->input('handle')))]);
         $data = $request->validate([
-            'handle' => ['required', 'string', 'regex:'.User::HANDLE, Rule::unique('users', 'handle')],
+            'handle' => ['required', 'string', $this->handleRule(...)],
             'name' => ['nullable', 'string', 'max:100'],
             'groups' => ['array'],
             'groups.*' => [Rule::exists('groups', 'id')->where('owner_id', $request->user()->id)],
         ], [
             'handle.required' => 'Нужно короткое имя.',
-            'handle.unique' => 'Такое имя уже занято.',
-            'handle.*' => 'Без пробелов: буквы, цифры, точка, дефис, подчёркивание.',
         ]);
 
         try {
             $user = $this->people->add($request->user(), $data['handle'], $data['name'] ?? null, $data['groups'] ?? []);
         } catch (NomeatException) {
+            if (($data['name'] ?? '') !== '' && $problem = app(Signatures::class)->shape(trim($data['name']))) {
+                return back()->withErrors(['name' => self::NAME_PROBLEMS[$problem]]);
+            }
+
             return back()->withErrors(['handle' => 'Ты уже добавил '.config('nomeat.max_invited').' человек, больше нельзя. Остальные могут зарегистрироваться сами.']);
         }
 
@@ -73,8 +85,6 @@ class PersonController extends Controller
     {
         $me = $request->user();
         $user = $id === $me->id ? $me : $this->invited($request, $id);
-
-        $this->people->revokeKeys($me, $user);
 
         return $this->showLink($user);
     }
@@ -101,9 +111,16 @@ class PersonController extends Controller
         return back();
     }
 
+    private function handleRule(string $attribute, mixed $value, Closure $fail): void
+    {
+        if ($problem = $this->people->handleProblem((string) $value)) {
+            $fail(self::HANDLE_PROBLEMS[$problem]);
+        }
+    }
+
     private function invited(Request $request, int $id): User
     {
-        return User::where('invited_by', $request->user()->id)->findOrFail($id);
+        return User::where('invited_by', $request->user()->id)->whereNull('claimed_at')->findOrFail($id);
     }
 
     private function showLink(User $user): RedirectResponse
@@ -112,7 +129,7 @@ class PersonController extends Controller
         Inertia::flash('secret', [
             'kind' => 'connect',
             'handle' => $user->handle,
-            'text' => $this->people->connectLink($user),
+            'text' => $this->people->newLink(request()->user(), $user),
         ]);
 
         return back();

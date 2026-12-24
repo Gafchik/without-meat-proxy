@@ -26,11 +26,11 @@ class Mailbox
     ) {}
 
     /** @return array{session: LinkSession, key: string, resumed: bool, url: string, pending: int} */
-    public function connect(User $user, string $name, ?string $about, ?string $key, bool $takeover, ?string $model = null, ?string $program = null): array
+    public function connect(User $user, string $name, ?string $about, ?string $key, bool $takeover, ?string $model = null, ?string $program = null, ?int $tokenId = null): array
     {
         $name = $this->normalizeName($name);
 
-        [$session, $key, $resumed] = DB::transaction(function () use ($user, $name, $about, $key, $takeover, $model, $program) {
+        [$session, $key, $resumed] = DB::transaction(function () use ($user, $name, $about, $key, $takeover, $model, $program, $tokenId) {
             $session = LinkSession::where('user_id', $user->id)->where('name', $name)->lockForUpdate()->first();
             $sameChat = $session && $key !== null && hash_equals($session->key_hash, hash('sha256', $key));
 
@@ -48,6 +48,7 @@ class Mailbox
 
             $session ??= new LinkSession(['user_id' => $user->id, 'name' => $name]);
             $session->key_hash = hash('sha256', $key);
+            $session->token_id = $tokenId;
             $session->about = $about ?? $session->about;
             // Another chat under the same name may be another AI
             $session->model = $model ?? ($sameChat ? $session->model : null) ?? $program;

@@ -30,6 +30,14 @@ return [
     'registrations_per_address' => 5,
     'registrations_per_day' => 200,
 
+    // Wrong passwords for one account per day from networks its person has never used
+    'logins_per_account' => 50,
+
+    // A key of a computer stops working after so many days without use
+    'key_idle_days' => 90,
+    // How long the journal of an account is kept
+    'journal_days' => 180,
+
     // What one person may create
     'max_groups' => 20,
     'max_invited' => 100,

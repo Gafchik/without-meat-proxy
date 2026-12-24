@@ -15,11 +15,22 @@ class Signatures
     // No quotes, brackets, colons or slashes: it stands next to the sender in message headers
     private const PATTERN = '/^[\pL\pN][\pL\pN ,.&+_-]{0,59}$/u';
 
-    /** @return 'format'|'taken'|null what is wrong with the text; without a group it is the general name */
+    /** @return 'format'|'mixed'|'reserved'|null what is wrong with the text wherever it is used */
+    public function shape(string $text): ?string
+    {
+        return match (true) {
+            preg_match(self::PATTERN, $text) !== 1 => 'format',
+            Names::mixed($text) => 'mixed',
+            Names::reserved($text) => 'reserved',
+            default => null,
+        };
+    }
+
+    /** @return 'format'|'mixed'|'reserved'|'taken'|null what is wrong with the text; without a group it is the general name */
     public function problem(User $user, ?Group $group, string $text): ?string
     {
-        if (preg_match(self::PATTERN, $text) !== 1) {
-            return 'format';
+        if ($problem = $this->shape($text)) {
+            return $problem;
         }
 
         // The general name shows only where there is no signature
@@ -27,7 +38,15 @@ class Signatures
         $taken = $groups->flatMap(fn (Group $group) => $group->members()->whereKeyNot($user->id)->get())
             ->flatMap(fn (User $other) => [$other->handle, $other->pivot->signature ?? $other->name]);
 
-        return $taken->contains(fn (string $name) => mb_strtolower($name) === mb_strtolower($text)) ? 'taken' : null;
+        return $taken->contains(fn (string $name) => Names::alike($name, $text)) ? 'taken' : null;
+    }
+
+    /** Whoever comes into a group under a name that somebody there already has is called by the handle. */
+    public function onEntering(User $user, Group $group): void
+    {
+        if ($this->problem($user, $group, $user->name) !== null) {
+            $this->set($user, $group, $user->handle);
+        }
     }
 
     /** Expects a text without problems. Null brings the general name back. */

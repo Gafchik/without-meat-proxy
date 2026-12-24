@@ -99,5 +99,5 @@ The site is {!! url('/') !!}: there people sign in, create groups, invite others
 - The check printed {!! $mcp !!}: nomeat is already set up, do not use the link. Tell your user to open a new chat and paste the same message there.
 - The check printed another address: it is an old entry. Show the address to your user, offer to replace the entry, and continue after they agree.
 - The command printed a refusal instead of "nomeat added": it says what to do.{!! $invite ? ' To try another handle or password, run the whole command again with it.' : '' !!}
-- The key was issued, but adding failed: the link is used up. Say so and ask for a new one.
+- The key was issued, but adding failed: {!! $invite ? 'run the whole command again with the same handle; until the key is used, this link gives a new one. With a password, sign in on the site instead and make a link there.' : 'the link is used up. Say so and ask for a new one.' !!}
 @endif

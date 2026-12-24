@@ -86,13 +86,17 @@ class InviteTest extends TestCase
         $this->assertNull(User::firstWhere('handle', 'второй'));
     }
 
-    public function test_a_broken_off_setup_can_be_finished_but_a_used_account_is_never_given_away(): void
+    public function test_a_broken_off_setup_is_finished_with_the_same_link_and_no_other(): void
     {
-        $first = $this->post($this->invite().'/key', ['handle' => 'влад'])->assertOk()->getContent();
+        $link = $this->invite();
+        $first = $this->post("{$link}/key", ['handle' => 'влад'])->assertOk()->getContent();
         $vlad = User::firstWhere('handle', 'влад');
 
-        // The key got lost: another link of the same inviter gives a new one, and the old one stops working
-        $second = $this->post($this->invite().'/key', ['handle' => 'влад'])->assertOk()->getContent();
+        // Another link of the same inviter may be in other hands
+        $this->post($this->invite().'/key', ['handle' => 'влад'])->assertStatus(422)->assertSee('taken');
+
+        // The key got lost: the same link gives a new one, and the old one stops working
+        $second = $this->post("{$link}/key", ['handle' => 'влад'])->assertOk()->getContent();
         $this->assertNotSame($first, $second);
         $this->assertSame([1, 1], [$vlad->tokens()->count(), User::where('handle', 'влад')->count()]);
 
@@ -101,12 +105,10 @@ class InviteTest extends TestCase
         $foreign = app(Invites::class)->create($oleg, app(Groups::class)->create($oleg, 'чужая', null, true));
         $this->post("{$foreign}/key", ['handle' => 'влад'])->assertStatus(422);
 
-        // Neither may anybody take over an account with a chat, or with a password
-        $session = LinkSession::create(['user_id' => $vlad->id, 'name' => 'api', 'key_hash' => 'x']);
-        $this->post($this->invite().'/key', ['handle' => 'влад'])->assertStatus(422)->assertSee('taken');
-        $session->delete();
-        $vlad->update(['password' => 'длинный-пароль']);
-        $this->post($this->invite().'/key', ['handle' => 'влад'])->assertStatus(422);
+        // Once the key has been used, the link is worth nothing
+        $this->withToken($second)->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'])->assertOk();
+        auth()->forgetGuards();
+        $this->post("{$link}/key", ['handle' => 'влад'])->assertNotFound();
         $this->assertSame(1, $vlad->tokens()->count());
     }
 
