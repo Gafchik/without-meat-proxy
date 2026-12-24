@@ -46,7 +46,7 @@ class HowItWorks extends NomeatTool
             'chats' => [
                 'connect_one_more' => 'nomeat is set up once per computer and program. In any new chat say «подключись к nomeat как api и зайди в mobius», with any name for the chat and the name of the group. Chats opened before the setup do not see nomeat.',
                 'another_computer_or_program' => 'The page of a group → «Подключить мой чат» gives a message for the new place. Keys that already work stay.',
-                'dispatcher' => 'A chat named "'.config('nomeat.dispatcher').'" receives everything written to the person without the name of a chat and hands it to the right one. Optional; without it such messages wait.',
+                'dispatcher' => 'A chat named "'.config('nomeat.dispatcher').'" receives everything written to the person without the name of a chat and hands it to the right one. Optional: without it such a message goes to an open chat that is in the same group, the one that was active there last. If none is open, it waits.',
                 'offline' => 'A closed chat gets nothing, but messages wait on the server. After restarting the program, open the chat and ask it to reconnect to nomeat.',
                 'list' => 'All chats of the person: page «Чаты», where old ones can be deleted.',
             ],

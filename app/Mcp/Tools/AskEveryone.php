@@ -53,7 +53,7 @@ class AskEveryone extends NomeatTool
             'session' => $this->sessionField($schema),
             'question' => $schema->string()->description('The question, up to 8000 characters.')->required(),
             'subject' => $schema->string()->description('Subject in a few words.'),
-            'audience' => $schema->string()->enum(['people', 'my_sessions'])->description('people (default): all other people of one group, through their dispatchers. my_sessions: other sessions of your user that are online, except the dispatcher.'),
+            'audience' => $schema->string()->enum(['people', 'my_sessions'])->description('people (default): all other people of one group: the dispatcher of each, or another open chat of theirs in that group. my_sessions: other sessions of your user that are online, except the dispatcher.'),
             'wait_minutes' => $schema->integer()->description('How long to wait for answers, '.config('nomeat.poll_minutes').' by default.'),
             'group' => $this->groupField($schema),
             ...$this->metaFields($schema),

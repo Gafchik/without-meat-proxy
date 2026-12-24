@@ -162,6 +162,7 @@ class SocketServer
             return;
         }
 
+        $this->mailbox->standIn($session);
         $messages = $this->mailbox->pendingFor($session)
             ->with('thread', 'attachments')
             ->whereNotIn('id', array_keys($connection->nomeatSent))

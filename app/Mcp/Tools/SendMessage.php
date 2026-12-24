@@ -30,7 +30,7 @@ class SendMessage extends NomeatTool
             'thread_id' => $message->thread_id,
             'group' => $message->thread->group?->name,
             'message_id' => $message->id,
-            'status' => $message->recipient_session_id ? $this->delivery($message) : 'Saved. The recipient has no dispatcher yet, so the message is waiting in their inbox.',
+            'status' => $message->recipient_session_id ? $this->delivery($message) : 'Saved. A chat of the recipient gets it as soon as one that fits is open.',
         ];
     }
 

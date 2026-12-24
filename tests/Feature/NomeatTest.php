@@ -98,12 +98,58 @@ class NomeatTest extends TestCase
     public function test_message_waits_until_a_dispatcher_appears(): void
     {
         $this->connect($this->vlad, 'ревью');
-        $this->send($this->vlad, 'ревью', 'женя')->assertOk()->assertSee('waiting');
+        $this->send($this->vlad, 'ревью', 'женя')->assertOk()->assertSee('as soon as');
 
         $dispatcher = $this->connect($this->zhenya, 'дежурный');
 
         $this->assertSame($dispatcher->id, Message::sole()->recipient_session_id);
         $this->assertSame($dispatcher->id, Thread::sole()->to_session_id);
+    }
+
+    public function test_an_open_chat_of_the_group_stands_in_for_a_missing_dispatcher(): void
+    {
+        $mailbox = app(Mailbox::class);
+        $presence = app(Presence::class);
+        $this->connect($this->vlad, 'ревью');
+        [$quiet, $active, $outside] = array_map(fn (string $name) => $this->connect($this->zhenya, $name), ['тихий', 'рабочий', 'чужой']);
+        foreach ([$quiet, $active] as $session) {
+            $this->mobius->sessions()->attach($session);
+        }
+        $everybody = function () use ($mailbox, $quiet, $active, $outside): void {
+            foreach ([$outside, $quiet, $active] as $session) {
+                $mailbox->standIn($session);
+            }
+        };
+
+        // Nobody is open, or only a chat that is not in the group: it waits
+        $this->send($this->vlad, 'ревью', 'женя', 'раз');
+        $everybody();
+        $presence->mark($outside->id);
+        $everybody();
+        $this->assertNull(Message::sole()->recipient_session_id);
+
+        // Of several the one that was the last to correspond there, and it can answer
+        $presence->mark($quiet->id);
+        $presence->mark($active->id);
+        $this->travel(1)->minutes();
+        $this->send($this->zhenya, 'рабочий', 'влад', 'я тут');
+        $presence->mark($quiet->id);
+        $presence->mark($active->id);
+        $everybody();
+        $message = Message::where('body', 'раз')->sole();
+        $this->assertSame($active->id, $message->recipient_session_id);
+        $this->tool($this->zhenya, Reply::class, ['session' => 'рабочий', 'thread_id' => $message->thread_id, 'text' => 'ответ'])->assertOk();
+
+        // A dispatcher that is open or has just dropped out keeps its mail, one that is gone does not
+        $dispatcher = $this->connect($this->zhenya, 'дежурный');
+        $dispatcher->update(['last_seen_at' => now()]);
+        $this->send($this->vlad, 'ревью', 'женя', 'два');
+        $everybody();
+        $this->assertSame($dispatcher->id, Message::where('body', 'два')->sole()->recipient_session_id);
+        $this->travel(3)->minutes();
+        $presence->mark($quiet->id);
+        $everybody();
+        $this->assertSame($quiet->id, Message::where('body', 'два')->sole()->recipient_session_id);
     }
 
     public function test_hidden_session_is_neither_listed_nor_reachable(): void

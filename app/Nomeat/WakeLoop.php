@@ -90,6 +90,7 @@ class WakeLoop
             $session->update(['last_seen_at' => now()]);
         }
 
+        $this->mailbox->standIn($session);
         $pending = $this->mailbox->pendingFor($session)->reorder();
 
         if (($start ? $pending : $pending->whereNull('delivered_at'))->update(['delivered_at' => now()]) > 0) {

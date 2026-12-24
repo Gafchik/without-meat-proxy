@@ -287,6 +287,12 @@ try {
     assert.ok(!ear.out.includes('секретный'))
     ear2 = loop((await claude('connect', { name: 'клод', session_key: seat.session_key })).next_step.monitor.command)
     await until(() => lines(ear2).length === 1, 'необработанное после перезапуска Monitor')
+    // No dispatcher here: mail for the person goes to the open chat of the group
+    assert.ok(!(await c('join_group', { session: 'клод', group: G, password: 'пароль' })).error)
+    const before = lines(ear).length + lines(ear2).length
+    await a('send_message', { session: 'ревью', to: C, text: 'без имени чата' })
+    await until(() => lines(ear).length + lines(ear2).length === before + 1, 'сообщение без дежурного', 12000)
+    assert.ok((await c('inbox', { session: 'клод' })).messages.some(m => m.text === 'без имени чата'))
     await c('connect', { name: 'клод', takeover: true })
     await until(() => ear.ended && ear2.ended, 'цикл Claude завершился, когда имя забрали')
     assert.match(ear.out, /Listening ended/)

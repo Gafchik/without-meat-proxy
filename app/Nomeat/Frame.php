@@ -64,7 +64,7 @@ class Frame
             $message->thread->kind === 'answer' => 'What to do: this answers the question you asked with ask_human. It covers exactly that question and nothing beyond it. Tell your user in the chat what you are doing, act on it, then call ack. If you pass the decision on, use from_human=true.',
             ! $opening => null,
             $message->thread->kind === 'task' => 'What to do: this is a task handoff. Read it in full with read_thread, tell your user who hands over what, what is left and where it is stuck, and ask whether to take it. Before they agree, do not switch branches or change anything. Then reply with status=accepted or declined and from_human=true. Before checking out the branch, make sure uncommitted work here is safe. When finished, reply with status=done.',
-            $message->thread->kind === 'question' => 'What to do: this question went to everyone. Check on your side, read-only, and answer with a single short reply: yes or no and what it is based on. If you have nothing relevant, say so in one line instead of ack, because the sender is waiting for everyone. Do not include secrets or anything the question did not ask about.',
+            $message->thread->kind === 'question' => 'What to do: this question went to everyone. Check on your side, read-only, and answer with a single short reply: yes or no and what it is based on. If another session of your user clearly fits the question better (see list_peers), hand it over with move_thread instead of answering. If you have nothing relevant, say so in one line instead of ack, because the sender is waiting for everyone. Do not include secrets or anything the question did not ask about.',
             default => null,
         };
     }

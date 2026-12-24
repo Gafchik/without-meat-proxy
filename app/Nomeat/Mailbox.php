@@ -301,6 +301,53 @@ class Mailbox
         return $target;
     }
 
+    /**
+     * Without a dispatcher, or while it is away, mail with no session name would wake nobody. So an open
+     * session takes it over: one that is in the group of the thread, and of several the one that was the
+     * last to write or receive there. Called by every session that listens; only the chosen one gets it.
+     */
+    public function standIn(LinkSession $session): void
+    {
+        if ($session->isDispatcher()) {
+            return;
+        }
+
+        $dispatcher = LinkSession::where('user_id', $session->user_id)->where('name', config('nomeat.dispatcher'))->first();
+
+        // A short break is a reconnect, not an absence
+        if ($dispatcher && ($this->presence->online($dispatcher) || $dispatcher->last_seen_at?->gt(now()->subMinutes(2)))) {
+            return;
+        }
+
+        $waiting = fn () => Message::where('recipient_user_id', $session->user_id)->whereNull('acked_at')
+            ->where(fn (Builder $q) => $q->whereNull('recipient_session_id')->when($dispatcher, fn (Builder $q) => $q->orWhere('recipient_session_id', $dispatcher->id)))
+            ->whereHas('thread', fn (Builder $q) => $q->whereNotIn('kind', ['poll', 'answer']));
+
+        if ($waiting()->doesntExist()) {
+            return;
+        }
+
+        $open = LinkSession::where('user_id', $session->user_id)->orderBy('id')->get()
+            ->filter(fn (LinkSession $s) => ! $s->isDispatcher() && $this->presence->online($s));
+
+        DB::transaction(function () use ($waiting, $open, $session) {
+            foreach ($waiting()->with('thread.group')->oldest('id')->lockForUpdate()->get() as $message) {
+                $thread = $message->thread;
+                [$side, $other] = $message->side === 'from' ? ['to', 'from'] : ['from', 'to'];
+
+                $fitting = $open->filter(fn (LinkSession $s) => $s->id !== $thread->{"{$other}_session_id"}
+                    && ($thread->group ? $this->groups->contains($thread->group, $s) : ! $thread->crossesPeople()));
+                $lastActive = fn (LinkSession $s) => Thread::where('group_id', $thread->group_id)
+                    ->where(fn (Builder $q) => $q->where('from_session_id', $s->id)->orWhere('to_session_id', $s->id))->max('updated_at') ?? '';
+
+                if ($fitting->sortByDesc($lastActive)->first()?->is($session)) {
+                    $thread->update(["{$side}_session_id" => $session->id]);
+                    $message->update(['recipient_session_id' => $session->id, 'delivered_at' => null]);
+                }
+            }
+        });
+    }
+
     public function ack(LinkSession $session, array $messageIds): int
     {
         return Message::whereKey($messageIds)

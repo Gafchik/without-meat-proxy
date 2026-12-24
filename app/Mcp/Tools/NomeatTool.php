@@ -50,7 +50,7 @@ abstract class NomeatTool extends Tool
         $session = $message->recipient_session_id ? LinkSession::with('user')->find($message->recipient_session_id) : null;
 
         if ($session === null) {
-            return 'Saved. No session holds the other side now; it waits for the dispatcher of that person.';
+            return 'Saved. No session holds the other side now; a chat of that person gets it as soon as one that fits is open.';
         }
 
         $visible = $session->user_id === $message->sender_user_id
