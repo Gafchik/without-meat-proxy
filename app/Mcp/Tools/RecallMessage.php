@@ -7,7 +7,9 @@ use App\Nomeat\Erasure;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
 
+#[Name('recall_message')]
 #[Description('Takes back a message your user\'s sessions sent, with its files («отзови сообщение»): the text and the files are deleted on the server. What the other side has already read or downloaded stays with them. Call it only when your user asks, or at once if you notice that you sent something you should not have; then tell your user.')]
 class RecallMessage extends NomeatTool
 {

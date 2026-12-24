@@ -65,7 +65,15 @@ class Journal
 
     public function line(SecurityEvent $event): string
     {
-        return (self::KINDS[$event->kind] ?? $event->kind).($event->detail ? ': '.implode(', ', $event->detail) : '');
+        // Postgres keeps the fields in an order of its own
+        $detail = $event->detail ?? [];
+        $detail = [...array_diff_key($detail, ['program' => 0, 'ip' => 0]), ...array_intersect_key($detail, ['program' => 0]), ...array_intersect_key($detail, ['ip' => 0])];
+
+        if (isset($detail['level'])) {
+            $detail['level'] = Contacts::NAMES[$detail['level']] ?? $detail['level'];
+        }
+
+        return (self::KINDS[$event->kind] ?? $event->kind).($detail ? ': '.implode(', ', $detail) : '');
     }
 
     public function purge(): int

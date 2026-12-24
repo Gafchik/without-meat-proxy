@@ -19,6 +19,9 @@ class Contacts
 
     public const LEVELS = [self::NEW, self::KNOWN, self::OWN];
 
+    /** As the panel calls them. */
+    public const NAMES = [self::NEW => 'новый', self::KNOWN => 'знакомый', self::OWN => 'свой'];
+
     public function __construct(private Journal $journal) {}
 
     public function trust(User $user, User $other): string

@@ -7,7 +7,9 @@ use App\Nomeat\Emergency;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
 
+#[Name('stop_sending')]
 #[Description('Presses «Стоп» for your user: nothing from any of their sessions reaches other people any more, and all links to their files stop working. Call it when your user asks to stop everything («стоп, ничего не отправляй»), or at once if you see that something private is leaking. Only your user can switch it off, on the page «Безопасность» or with /go in Telegram.')]
 class StopSending extends NomeatTool
 {

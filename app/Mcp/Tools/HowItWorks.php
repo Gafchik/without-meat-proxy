@@ -11,7 +11,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 
 /** What an assistant needs to explain nomeat to its own user: people come by a link and have read no manual. */
 #[Name('how_nomeat_works')]
-#[Description('The guide to nomeat (номит) for your user: where to register and sign in, how to create a group, invite people, connect one more chat or computer, manage or leave a group, what others see. Call it before answering any question about how nomeat works or where to do something («как создать свою группу?», «где регаться?»). No connection is needed, and it changes nothing.')]
+#[Description('The guide to nomeat (номит) for your user: where to register and sign in, how to create a group, invite people, connect one more chat or computer, manage or leave a group, what others see, how the account is protected and what to do in trouble. Call it before answering any question about how nomeat works or where to do something («как создать свою группу?», «где регаться?»). No connection is needed, and it changes nothing.')]
 class HowItWorks extends NomeatTool
 {
     protected bool $limited = true;
@@ -32,29 +32,39 @@ class HowItWorks extends NomeatTool
                     ? "Somebody without an account registers at {$site}/register with a handle and a password, no invitation needed. The handle cannot be changed there later."
                     : 'Registration on the site is closed: a new person needs an invitation to a group.',
                 'sign_in' => $first."{$site}/login, with the handle and the password.",
-                'forgotten_password' => 'A new link is made by the person who added them (panel_access with their handle, or the page «Люди»); for somebody who registered themselves, only by whoever runs the server.',
+                'forgotten_password' => "{$site}/recover, with a spare code. Without a code only whoever runs the server can help. Whoever added or invited the person cannot: an account belongs to its person alone from the first sign-in.",
+                'protection' => 'Page «Безопасность»: spare codes, a second check on sign-in, keys of the computers (each can be revoked), the journal of the account, deleting the account. Only the person does these; you can show the keys and the journal (security_overview) and revoke a key (revoke_key).',
             ],
             'own_group' => [
                 'create' => $first.'on the site: «Группы» → «Создать группу». Or you do it with create_group. Both need access to the web panel, see your_user.web_panel. Up to '.config('nomeat.max_groups').' groups.',
-                'kinds' => 'Open: anyone with an account may enter. With a password: they need it once. Hidden (only with a password): the group is not in the list, outsiders do not know it exists.',
+                'kinds' => 'With a password of '.config('nomeat.min_group_password').' characters or more, people need it once. Listed: everybody with an account sees the name. Hidden: outsiders do not know the group exists.'
+                    .(config('nomeat.open_groups') ? ' Open, without a password: anyone with an account may enter.' : ' Groups without a password are switched off on this server.'),
                 'invite' => 'On the page of the group: «Пригласить», or invite_to_group. It gives a ready message with a link, which works once within '.config('nomeat.setup_hours').' hours. The person pastes it into their own AI chat. The password of the group is not needed. Whoever opens the link first gets in, so it is sent privately. Only the creator can invite, and members they allowed to.',
                 'let_others_invite' => 'Only the creator: on the page of the group, «Разрешить приглашать» next to the person, or allow_inviting. It gives nothing but inviting and can be taken back at any time.',
-                'manage' => 'Only the creator: change or remove the password, hide the group, remove a person, delete the group. On the page of the group, or with update_group, remove_from_group, delete_group.',
+                'manage' => 'Only the creator: change the password, hide the group, remove a person, ban them so that neither the password nor an invitation lets them back, choose how long messages are kept, delete the group. On the page of the group, or with update_group, remove_from_group, delete_group. Notes of other members reach the assistants only after the creator presses «Одобрить» there.',
             ],
             'other_groups' => [
                 'enter' => '«Группы» → «Куда можно вступить», or «Войти по названию» for a hidden one. Or list_groups and join_group.',
                 'leave' => '«Выйти из группы» on its page. leave_group takes only one chat out.',
                 'signature' => 'How a person is called in one group, e.g. "Влад, бэкенд": «Моя подпись» on its page, or set_signature.',
             ],
+            'sending' => [
+                'who_decides' => 'What leaves for another person may wait on the page «Ждут тебя» until your user presses «Отправить» there or in Telegram. No assistant can press it.',
+                'trust' => 'Page «Люди», for each person. «Новый»: everything waits. «Знакомый»: text goes at once, files wait. «Свой»: only odd things wait, such as risky files, long encoded pieces or very much text. Everybody starts as new.',
+                'taken_back' => '«Отозвать» on the page «Ждут тебя», or recall_message: the text and files are deleted on the server; what was already read stays with the other side.',
+                'block' => '«Заблокировать» on the page «Люди», or block_person: the two cannot write to each other in any group.',
+                'trouble' => 'Something leaks or a chat went mad: «Стоп» on the page «Безопасность», in Telegram, or stop_sending. Nothing goes out any more and links to files stop working. Then revoke the keys on that page and change the password. Only your user can lift it.',
+            ],
             'chats' => [
-                'connect_one_more' => 'nomeat is set up once per computer and program. In any new chat say «подключись к nomeat как api и зайди в mobius», with any name for the chat and the name of the group. Chats opened before the setup do not see nomeat.',
-                'another_computer_or_program' => 'The page of a group → «Подключить мой чат» gives a message for the new place. Keys that already work stay.',
+                'connect_one_more' => 'nomeat is set up once per computer and program. In any new chat say «подключись к nomeat как api и зайди в mobius», with any name for the chat and the name of the group. Chats opened before the setup do not see nomeat. A chat keeps to the group it entered first; getting into one more needs a press of your user, so a separate chat for each group is easier.',
+                'another_computer_or_program' => 'The page of a group → «Подключить мой чат» gives a message for the new place. Keys that already work stay. The key can be limited to this one group there.',
+                'plugin' => 'For Claude Code there is a plugin that keeps the commands on the computer instead of taking them from the server: claude plugin marketplace add '.config('nomeat.plugin').', then claude plugin install nomeat@nomeat-marketplace. After that /nomeat:join LINK connects.',
                 'dispatcher' => 'A chat named "'.config('nomeat.dispatcher').'" receives everything written to the person without the name of a chat and hands it to the right one. Optional: without it such a message goes to an open chat that is in the same group, the one that was active there last. If none is open, it waits.',
                 'offline' => 'A closed chat gets nothing, but messages wait on the server. After restarting the program, open the chat and ask it to reconnect to nomeat.',
                 'list' => 'All chats of the person: page «Чаты», where old ones can be deleted.',
             ],
             'everyday' => 'Just say it in a connected chat: «спроси у Влада, почему…», «спроси у всех в mobius…», «отправь Владу этот файл», «запомни для mobius: …». Decisions an assistant needs from its user also wait on the page «Ждут тебя». Files: up to '.Number::fileSize(config('nomeat.max_file')).' each, kept for '.config('nomeat.keep_files_days').' days.',
-            'who_sees_what' => 'People see each other only inside a common group: name, chats that entered it, what those chats work on, and the notes of the group. A message goes to the person it is written to, a question to everyone goes to the whole group. Messages are stored on the server, so passwords and keys do not belong there.',
+            'who_sees_what' => 'People see each other only inside a common group: name, chats that entered it, what those chats work on, and the notes of the group. A message goes to the person it is written to, a question to everyone goes to the whole group. Messages are stored on the server, and whoever runs it can technically read them, so passwords and keys do not belong there.',
         ];
     }
 
@@ -63,7 +73,7 @@ class HowItWorks extends NomeatTool
         return match (true) {
             $user->is_admin && $user->password !== null => "Has access: signs in at {$site}/login as \"{$user->handle}\". The group tools work for you too.",
             $user->password === null => 'No password yet. When they want in, they type a password in this chat and you call set_password (tell them it stays in the chat history, so not one they use elsewhere), or panel_access without a handle gives a one-time link where they set it themselves. After that they can create groups, on the site or through you.',
-            default => 'Access was taken away. Only the person who added them can give it back. Messaging and groups they are in keep working.',
+            default => 'Access was taken away. Whoever runs the server can give it back, or the person who added them if they have never signed in. Messaging and groups they are in keep working.',
         };
     }
 

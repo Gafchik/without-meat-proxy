@@ -9,7 +9,9 @@ use App\Nomeat\People;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
 
+#[Name('block_person')]
 #[Description('Blocks a person for your user («заблокируй Влада»): neither of the two can write to the other any more, in any group. The other person is not told. Call it only when your user asks. Only your user can take it back, on the page «Люди».')]
 class BlockPerson extends NomeatTool
 {

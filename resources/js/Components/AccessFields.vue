@@ -25,10 +25,10 @@ function invent() {
     />
     <button type="button" class="mt-1 text-sm underline" @click="invent">Придумать</button>
   </div>
-  <label class="flex items-start gap-3" :class="{ 'opacity-50': !form.password }">
+  <label class="flex items-start gap-3" :class="{ 'opacity-50': !form.password && !required }">
     <input
-      type="checkbox" class="mt-1 accent-green-700" :disabled="!form.password"
-      :checked="form.listed || !form.password" @change="form.listed = $event.target.checked"
+      type="checkbox" class="mt-1 accent-green-700" :disabled="!form.password && !required"
+      :checked="form.listed || (!form.password && !required)" @change="form.listed = $event.target.checked"
     >
     <span>
       <span class="text-sm font-medium">Показывать в списке групп</span>

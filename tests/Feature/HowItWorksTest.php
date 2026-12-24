@@ -57,6 +57,16 @@ class HowItWorksTest extends TestCase
         $this->assertStringContainsString('Site: https://nomeat.test', $start);
     }
 
+    /** A tool without its own name would be called in another way than all hints call it. */
+    public function test_every_tool_is_named_like_the_others(): void
+    {
+        $files = array_diff(glob(app_path('Mcp/Tools/*.php')), [app_path('Mcp/Tools/NomeatTool.php'), app_path('Mcp/Tools/AdminTool.php')]);
+
+        foreach ($files as $file) {
+            $this->assertMatchesRegularExpression("/#\[Name\('[a-z_]+'\)\]/", file_get_contents($file), $file);
+        }
+    }
+
     /** The guide names buttons and tools; a renamed one would send people nowhere. */
     public function test_everything_the_guide_names_exists(): void
     {
@@ -64,13 +74,13 @@ class HowItWorksTest extends TestCase
         $site = implode('', array_map(file_get_contents(...), [...glob(resource_path('js/Pages/*.vue')), ...glob(resource_path('js/Components/*.vue'))]));
         $tools = implode('', array_map(file_get_contents(...), glob(app_path('Mcp/Tools/*.php'))));
 
-        foreach (['Группы', 'Создать группу', 'Пригласить', 'Куда можно вступить', 'Войти по названию', 'Выйти из группы', 'Моя подпись', 'Подключить мой чат', 'Чаты', 'Люди', 'Ждут тебя'] as $label) {
+        foreach (['Группы', 'Создать группу', 'Пригласить', 'Куда можно вступить', 'Войти по названию', 'Выйти из группы', 'Моя подпись', 'Подключить мой чат', 'Чаты', 'Люди', 'Ждут тебя', 'Безопасность', 'Одобрить', 'Отправить', 'Отозвать', 'Заблокировать', 'Стоп'] as $label) {
             $this->assertStringContainsString("«{$label}»", $source);
             $this->assertStringContainsString($label, $site);
         }
 
-        preg_match_all('/\b[a-z]+_(?:group|groups|access|signature|from_group|to_group)\b/', $source, $names);
-        foreach (array_diff(array_unique($names[0]), ['own_group', 'other_groups', 'max_groups']) as $name) {
+        preg_match_all('/\b[a-z]+_(?:group|groups|access|signature|from_group|to_group|overview|key|message|person|sending)\b/', $source, $names);
+        foreach (array_diff(array_unique($names[0]), ['own_group', 'other_groups', 'max_groups', 'open_groups', 'min_group']) as $name) {
             $this->assertStringContainsString("#[Name('{$name}')]", $tools, $name);
         }
     }
