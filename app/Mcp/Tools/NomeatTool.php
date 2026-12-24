@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Nomeat\Authors;
 use App\Nomeat\Files;
 use App\Nomeat\Groups;
+use App\Nomeat\Listening;
 use App\Nomeat\Mailbox;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Presence;
@@ -31,7 +32,7 @@ abstract class NomeatTool extends Tool
     public function handle(Request $request): Response
     {
         try {
-            return Response::json($this->run($request, $request->user()));
+            return Response::json($this->withReminder($request, $this->run($request, $request->user())));
         } catch (NomeatException $e) {
             return Response::error($e->getMessage());
         } catch (ValidationException|AuthenticationException|AuthorizationException $e) {
@@ -42,6 +43,19 @@ abstract class NomeatTool extends Tool
 
             return Response::error('Something went wrong on the nomeat server, or it is being updated. Wait a minute and try once more; if you were sending something, check with read_thread or search_threads first whether it arrived. If it fails again, tell your user: the details are in the server log.');
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $result
+     * @return array<string, mixed>
+     */
+    private function withReminder(Request $request, array $result): array
+    {
+        $name = $request->get('session');
+        $session = is_string($name) ? LinkSession::where('user_id', $request->user()->id)->where('name', mb_strtolower(trim($name)))->first() : null;
+        $reminder = $session ? app(Listening::class)->reminder($session) : null;
+
+        return $reminder ? ['not_listening' => $reminder, ...$result] : $result;
     }
 
     /** Tells the sender when nobody is there to read the message now, but never more than list_peers shows. */

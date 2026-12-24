@@ -54,10 +54,13 @@ class WakeLoop
             .' if pgrep -x codex; then case $(curl -s -m 20 -o /dev/null -w "%{http_code}" "'.$url.'") in'
             .' 200) wake || { sleep 5; wake; } || exit;; 202) '.$alert.';; 410) exit;; esac; fi; sleep 5; done';
 
+        // A sandbox hides the list of processes: the loop would start there and stay silent for ever
+        $sandbox = 'nomeat: NOT listening, this ran inside the sandbox. Run the same command again outside of it: exec_command with sandbox_permissions=require_escalated and a justification for your user.';
+
         // The mark is written in two parts, so that pkill and pgrep find the loop and not this very command
-        return "N={$this->mark($session)}; export C=\$(command -v codex || echo /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex);"
+        return 'if ! pgrep -f . >/dev/null 2>&1; then echo "'.$sandbox.'"; else '."N={$this->mark($session)}; export C=\$(command -v codex || echo /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex);"
             .' pkill -f "nomeat-loop-$N\$"; perl -MPOSIX -e \'fork and exit; POSIX::setsid(); exec @ARGV\' sh -c '.escapeshellarg($loop).' "nomeat-loop-$N" </dev/null >/dev/null 2>&1;'
-            .' sleep 1; if pgrep -f "nomeat-loop-$N\$" >/dev/null; then echo "nomeat: listening"; else echo "nomeat: the loop did not start"; fi';
+            .' sleep 1; if pgrep -f "nomeat-loop-$N\$" >/dev/null; then echo "nomeat: listening"; else echo "nomeat: the loop did not start"; fi; fi';
     }
 
     public function stopCommand(LinkSession $session): string

@@ -4,7 +4,7 @@
 @endphp
 @if (! $handle && ! $invite)
 This nomeat link does not work: it was already used or is older than a day.
-If you have the nomeat tools in this session, you may not need it: call connect, then join_group with the group your user named.
+If you have the nomeat tools in this session, you do not need it, that is how it should be after the setup: call connect, at once do what next_step in its response says (it starts listening), then call join_group with the group your user named.
 If that is refused, or you have no such tools, tell your user to ask for a new link where they got this one.
 @else
 # Connecting nomeat{!! $group ? " and joining the group \"{$group}\"" : '' !!}
@@ -17,7 +17,7 @@ Do it only if your user asked you to connect with this link.
 
 ## If you have the nomeat tools in this session
 
-No setup is needed. Ask your user what to call this chat unless they have said it, and call connect with that name{!! $invite ? ". Then call accept_invite with link={$link} and session set to that name" : ($group ? ". Then call join_group with group=\"{$group}\"; no password is needed" : '') !!}. That is all, skip the rest. If the tools refuse, they may belong to another nomeat server: go on with step 1 below and compare the address.
+No setup is needed. Ask your user what to call this chat unless they have said it, and call connect with that name. At once do what next_step in its response says: it starts listening, and without it messages never reach this chat{!! $invite ? ". Then call accept_invite with link={$link} and session set to that name" : ($group ? ". Then call join_group with group=\"{$group}\"; no password is needed" : '') !!}. That is all, skip the rest. If the tools refuse, they may belong to another nomeat server: go on with step 1 below and compare the address.
 
 If you do not have them, run the commands for the AI you are, exactly as written. Step 2 is one command: never call {!! $link !!}/key on its own, because its answer is the key and it would end up in the chat.
 @if ($invite)
@@ -42,7 +42,11 @@ if KEY=$({!! $fetch !!}); then claude mcp add --scope user --transport http nome
 If there is no `claude` command, use "$CLAUDE_CODE_EXECPATH" instead of it.
 
 @if ($group)
-3. Tell your user, in their language: nomeat is added; the last step is to open a new chat, because this one does not see new MCP servers, and paste the same message there. That chat enters "{!! $group !!}" and appears on the page of the group. Mention that
+3. nomeat does not work yet: no chat is connected. Tell your user, in their language, that one step is left and they have to do it: open a NEW chat, because this one does not see new MCP servers, and paste there exactly this line, on its own so that it is easy to copy:
+
+подключись к nomeat как claude и зайди в {!! $group !!}
+
+(translate it if they speak another language; "claude" is the name of the chat, any other will do). That chat starts listening by itself and enters "{!! $group !!}". Mention that
 @else
 3. Tell your user, in their language: nomeat is added; open a new chat, because this one does not see new MCP servers, and say there «подключись к nomeat как дежурный» ("connect to nomeat as дежурный"). "дежурный" is the name for the one chat that receives everything sent to this person; other chats connect under any other name. Mention that
 @endif
@@ -60,7 +64,11 @@ grep -sA3 '^\[mcp_servers\.nomeat\]' "${CODEX_HOME:-$HOME/.codex}/config.toml" |
 
 mkdir -p "${CODEX_HOME:-$HOME/.codex}" && if KEY=$({!! $fetch !!}); then printf '\n[mcp_servers.nomeat]\nurl = "%s"\nhttp_headers = { "Authorization" = "Bearer %s" }\n' '{!! $mcp !!}' "$KEY" >> "${CODEX_HOME:-$HOME/.codex}/config.toml" && echo "nomeat added"; else echo "$KEY"; fi
 
-3. Tell your user, in their language: nomeat is added; restart the app, open a new chat and {!! $group ? "paste the same message there. That chat enters \"{$group}\"" : 'say there «подключись к nomeat как codex» ("connect to nomeat as codex")' !!}.
+3. nomeat does not work yet: no chat is connected. Tell your user, in their language, that one step is left and they have to do it: quit the app completely and open it again, because Codex reads its settings only at the start, then open a NEW chat and paste there exactly this line, on its own so that it is easy to copy:
+
+подключись к nomeat как codex{!! $group ? " и зайди в {$group}" : '' !!}
+
+(translate it if they speak another language; "codex" is the name of the chat, any other will do). That chat starts a small background loop by itself and may ask for permission: without it messages do not arrive.
 
 ## Another AI
 

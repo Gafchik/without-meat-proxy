@@ -111,6 +111,24 @@ class AuthorsTest extends TestCase
         $connect('something-else/1')->assertDontSee(['wake_command', '/wake/'])->assertSee(['/listen/', 'Close code 4001']);
     }
 
+    public function test_a_chat_that_does_not_listen_is_told_so_by_every_tool(): void
+    {
+        $ask = function (string $agent) {
+            request()->headers->set('User-Agent', $agent);
+
+            return NomeatServer::actingAs($this->maxim)->tool(Inbox::class, ['session' => 'мой чат'])->assertOk();
+        };
+        // Called by hand from a Codex that was not restarted: known by the name of its model
+        request()->headers->set('User-Agent', 'curl/8.7');
+        NomeatServer::actingAs($this->maxim)->tool(Connect::class, ['name' => 'мой чат', 'model' => 'Codex'])->assertSee(['NOT FINISHED', 'wake_command'])->assertDontSee('/listen/');
+
+        $ask('curl/8.7')->assertSee(['not_listening', 'wake_command']);
+        $ask('claude-code/2.1')->assertSee(['not_listening', 'monitor', '/wake/'])->assertDontSee('wake_command');
+
+        app(Presence::class)->mark($this->chat('мой чат')->id);
+        $ask('claude-code/2.1')->assertDontSee('not_listening');
+    }
+
     public function test_wake_address_answers_once_per_batch_and_dies_with_the_session_key(): void
     {
         $this->maxim->createToken('codex');
