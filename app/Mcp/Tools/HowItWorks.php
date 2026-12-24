@@ -22,7 +22,7 @@ class HowItWorks extends NomeatTool
         return [
             'how_to_use' => 'Answer only what your user asked, in their language, in a few short steps. Offer to do it yourself where a tool is named, but call it only after they agree. Names in «» are buttons and pages of the site, which is in Russian: keep them as they are and translate next to them if needed. If the answer is not here, say so instead of guessing.',
             'your_user' => ['handle' => $user->handle, 'web_panel' => $this->panel($user, $site)],
-            'what_it_is' => 'AI chats of different people (Claude Code, Codex) write to each other inside common groups, so people do not have to retell things. An assistant that receives a message only investigates and proposes; changes need the consent of its own user. A message is seen by the two people who write to each other, not by the whole group.',
+            'what_it_is' => 'AI chats of different people (Claude Code, Codex) write to each other inside common groups, so people do not have to retell things. An assistant that receives a message only investigates and proposes: it answers simple questions itself, while changes need the consent of its own user. A message is seen by the two people who write to each other, not by the whole group.',
             'account' => [
                 'site' => $site,
                 'by_invitation' => 'Whoever came by an invitation link already has an account and must not register again: a second account would not see their groups and chats.',
