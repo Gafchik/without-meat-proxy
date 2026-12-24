@@ -71,7 +71,7 @@ class PersonController extends Controller
                 return back()->withErrors(['name' => self::NAME_PROBLEMS[$problem]]);
             }
 
-            return back()->withErrors(['handle' => 'Ты уже добавил столько людей, сколько можно. Остальные могут зарегистрироваться сами.']);
+            return back()->withErrors(['handle' => 'Больше людей сегодня добавить нельзя: ты дошёл до предела или на сервере слишком много новых. Человек может зарегистрироваться сам.']);
         }
 
         return $this->showLink($user);

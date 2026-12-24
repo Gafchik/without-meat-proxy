@@ -54,6 +54,11 @@ class Limits
     /** People who are new here get less until they have been around for a while. */
     public function storage(?User $user): int
     {
-        return config($user === null || $user->created_at?->gt(now()->subDays(config('nomeat.newcomer_days'))) ? 'nomeat.max_stored_new' : 'nomeat.max_stored_user');
+        return config($this->isNew($user) ? 'nomeat.max_stored_new' : 'nomeat.max_stored_user');
+    }
+
+    public function isNew(?User $user): bool
+    {
+        return $user === null || $user->created_at?->gt(now()->subDays(config('nomeat.newcomer_days'))) === true;
     }
 }

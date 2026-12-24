@@ -65,6 +65,11 @@ class People
             throw new NomeatException('The name to show: up to 60 characters; letters of one alphabet, digits, spaces and , . & + _ -, starting with a letter or digit, and not a name of the server.');
         }
 
+        // Accounts made this way count as registrations of the server too
+        if (RateLimiter::hit('panel-register', 86400) > config('nomeat.registrations_per_day')) {
+            throw new NomeatException('Too many new accounts were made on this server today. Try again tomorrow.');
+        }
+
         return DB::transaction(function () use ($by, $handle, $name, $groupIds) {
             $user = User::create(['handle' => $handle, 'name' => $name, 'invited_by' => $by->id]);
             Group::findMany($groupIds)->each(fn (Group $group) => $this->groups->add($group, $user));

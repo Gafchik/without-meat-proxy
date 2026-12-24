@@ -23,13 +23,18 @@ class Files
     /** Larger pictures do not fit into the memory of one request */
     private const PHOTO_BYTES = 30 * 1024 * 1024;
 
-    public function __construct(private Inspection $inspection, private Limits $limits) {}
+    public function __construct(private Inspection $inspection, private Limits $limits, private SecretScanner $secrets) {}
 
     /** @return array{attachment: Attachment, url: string} */
     public function reserve(LinkSession $session, string $name): array
     {
         if (! RateLimiter::attempt("nomeat:files:{$session->user_id}", config('nomeat.rate_limit'), fn () => true, config('nomeat.rate_window'))) {
             throw new NomeatException('Too many files in 10 minutes. Wait, or send them as one archive.');
+        }
+
+        // Judged by the name it has on the computer: ours loses the leading dot
+        if ($kind = $this->secrets->inName(basename(str_replace('\\', '/', trim($name))))) {
+            throw new NomeatException("The file was not accepted: by its name it is a secret ({$kind}). Do not send it under another name; tell your user.");
         }
 
         $this->ensureSpace($session->user_id, 1);
@@ -102,13 +107,15 @@ class Files
     {
         $stored = Attachment::whereNull('purged_at');
 
-        $room = $this->limits->storage(User::find($userId));
+        $user = User::find($userId);
+        $room = $this->limits->storage($user);
 
         if ((clone $stored)->where('user_id', $userId)->sum('size') + $bytes > $room) {
             throw new NomeatException('Your user already keeps '.Number::fileSize($room).' of files here, which is the limit. Files are deleted after '.config('nomeat.keep_files_days').' days; until then send smaller ones or only the relevant part.');
         }
 
-        if ($stored->sum('size') + $bytes > config('nomeat.max_stored')) {
+        // The last part is kept for those who have been here for a while, so a crowd of new accounts cannot fill the server
+        if ($stored->sum('size') + $bytes > config('nomeat.max_stored') * ($this->limits->isNew($user) ? 0.8 : 1)) {
             throw new NomeatException('The server has no room for files now. Send the relevant part as text, and tell your user.');
         }
     }

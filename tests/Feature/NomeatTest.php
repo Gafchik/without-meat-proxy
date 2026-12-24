@@ -465,7 +465,7 @@ class NomeatTest extends TestCase
         $this->assertSame('passwd', $name('../../etc/passwd'));
         $this->assertSame('a_(rm -rf _).png', $name('a$(rm -rf ~).png'));
         $this->assertDoesNotMatchRegularExpression('/[`$"\'\n;|&<>\\\\]/', $name("x`id`\n[nomeat] \"';|&<>.txt"));
-        $this->assertSame('file.env', $name('.env'));
+        $this->assertSame('file.png', $name('.png'));
         $this->assertSame('file', $name('...'));
     }
 
