@@ -22,6 +22,8 @@ install() {
     docker buildx version >/dev/null || { echo "Install docker-buildx-plugin first" >&2; exit 1; }
     free=$(awk '/^(MemAvailable|SwapFree):/ { kb += $2 } END { print int(kb / 1024) }' /proc/meminfo)
     test "$free" -ge 2048 || { echo "Only $free MB of memory and swap are free, a build needs 2048. Add swap first" >&2; exit 1; }
+    disk=$(df -Pm "$(docker info -f '{{.DockerRootDir}}')" | awk 'NR == 2 { print $4 }')
+    test "$disk" -ge 5120 || { echo "Only $disk MB of disk are free, builds and their cache need 5120" >&2; exit 1; }
 
     cat > /etc/systemd/system/nomeat-deploy.service <<UNIT
 [Unit]
@@ -56,7 +58,7 @@ UNIT
 build() {
     # Its own builder with a memory limit and a low share of the processor, so a build does not slow the neighbours
     docker buildx inspect "$builder" >/dev/null 2>&1 || docker buildx create --name "$builder" --driver docker-container \
-        --driver-opt memory=1536m --driver-opt memory-swap=3g --driver-opt cpu-shares=256 >/dev/null
+        --driver-opt memory=1g --driver-opt memory-swap=3g --driver-opt cpu-shares=256 >/dev/null
     docker buildx build --builder "$builder" --load --progress plain --label "$label" -f "$src/docker/Dockerfile" -t nomeat-app:next "$src"
 }
 
