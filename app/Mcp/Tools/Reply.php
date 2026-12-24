@@ -14,6 +14,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Replies in an existing thread and marks its incoming messages as read. Write in the language of the latest message from the other side. You may send clarifying questions and findings on your own. Promises, decisions and consent to changes only after your user answers, with from_human=true. Do not reply out of politeness: "thanks" and "got it" are not needed, use ack.')]
 class Reply extends NomeatTool
 {
+    protected bool $sends = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([

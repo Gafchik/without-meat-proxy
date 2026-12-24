@@ -224,7 +224,7 @@ class NomeatTest extends TestCase
         $this->connect($this->vlad, 'ревью');
         $this->connect($this->zhenya, 'дежурный');
         $this->send($this->vlad, 'ревью', 'женя');
-        $reply = fn (User $u, string $s, array $extra = []) => $this->tool($u, Reply::class, ['session' => $s, 'thread_id' => 1, 'text' => 'x', ...$extra]);
+        $reply = fn (User $u, string $s, array $extra = []) => $this->tool($u, Reply::class, ['session' => $s, 'thread_id' => 1, 'text' => uniqid(), ...$extra]);
 
         $reply($this->zhenya, 'дежурный')->assertOk();
         $reply($this->vlad, 'ревью')->assertOk();
@@ -286,9 +286,46 @@ class NomeatTest extends TestCase
         config(['nomeat.rate_limit' => 2]);
         $this->connect($this->vlad, 'ревью');
 
-        $this->send($this->vlad, 'ревью', 'женя')->assertOk();
-        $this->send($this->vlad, 'ревью', 'женя')->assertOk();
-        $this->send($this->vlad, 'ревью', 'женя')->assertHasErrors();
+        $this->send($this->vlad, 'ревью', 'женя', 'раз')->assertOk();
+        $this->send($this->vlad, 'ревью', 'женя', 'два')->assertOk();
+        $this->send($this->vlad, 'ревью', 'женя', 'три')->assertHasErrors();
+    }
+
+    public function test_the_same_call_after_a_broken_connection_is_not_sent_twice(): void
+    {
+        $this->connect($this->vlad, 'ревью');
+        $this->connect($this->vlad, 'api');
+        $this->connect($this->zhenya, 'дежурный');
+
+        $this->send($this->vlad, 'ревью', 'женя')->assertOk()->assertDontSee('already_sent');
+        $this->send($this->vlad, 'ревью', 'женя')->assertOk()->assertSee(['already_sent', '"message_id":1'])->assertDontSee('"status"');
+        $this->assertSame(1, Message::count());
+
+        // Another text, another chat or the user's own word is another message
+        $this->send($this->vlad, 'ревью', 'женя', 'другое')->assertDontSee('already_sent');
+        $this->send($this->vlad, 'api', 'женя')->assertDontSee('already_sent');
+        $this->tool($this->vlad, SendMessage::class, ['session' => 'ревью', 'to' => 'женя', 'text' => 'привет', 'from_human' => true])->assertOk()->assertDontSee('already_sent');
+        $this->assertSame(4, Message::count());
+
+        $reply = fn (string $status) => $this->tool($this->zhenya, Reply::class, ['session' => 'дежурный', 'thread_id' => 1, 'text' => 'да', 'status' => $status]);
+        $reply('open')->assertOk();
+        $reply('open')->assertOk()->assertSee('already_sent');
+        $this->assertSame(5, Message::count());
+
+        $ask = fn () => $this->tool($this->vlad, AskEveryone::class, ['session' => 'ревью', 'question' => 'как дела?']);
+        $ask()->assertOk();
+        $ask()->assertOk()->assertSee('already_sent');
+        $this->assertSame(1, Thread::where('kind', 'poll')->count());
+
+        // A refused call is not remembered
+        config(['nomeat.max_body' => 3]);
+        $this->send($this->vlad, 'ревью', 'женя', 'длинно')->assertHasErrors();
+        config(['nomeat.max_body' => 8000]);
+        $this->send($this->vlad, 'ревью', 'женя', 'длинно')->assertOk()->assertDontSee('already_sent');
+
+        // Later the same words are a new message
+        $this->travel(4)->minutes();
+        $this->send($this->vlad, 'ревью', 'женя')->assertOk()->assertDontSee('already_sent');
     }
 
     public function test_body_cannot_imitate_the_frame_header(): void
@@ -364,7 +401,7 @@ class NomeatTest extends TestCase
         $this->connect($this->zhenya, 'дежурный');
         $id = $this->upload($this->vlad, 'ревью', 'a.txt', 'x');
         [$empty] = $this->reserve($this->vlad, 'ревью', 'b.txt');
-        $send = fn (User $u, string $s, string $to, string $file) => $this->tool($u, SendMessage::class, ['session' => $s, 'to' => $to, 'text' => 'x', 'files' => [$file]]);
+        $send = fn (User $u, string $s, string $to, string $file) => $this->tool($u, SendMessage::class, ['session' => $s, 'to' => $to, 'text' => uniqid(), 'files' => [$file]]);
 
         $send($this->zhenya, 'дежурный', 'влад', $id)->assertHasErrors();
         $send($this->vlad, 'ревью', 'женя', $empty->id)->assertHasErrors();
@@ -590,7 +627,7 @@ class NomeatTest extends TestCase
 
         $leave = fn (User $user, string $session, bool $everywhere) => $this->tool($user, LeaveGroup::class, ['session' => $session, 'group' => 'mobius', 'everywhere' => $everywhere]);
         $leave($this->zhenya, 'api', false)->assertOk();
-        $this->send($this->vlad, 'ревью', 'женя/api')->assertHasErrors();
+        $this->send($this->vlad, 'ревью', 'женя/api', 'ещё раз')->assertHasErrors();
         $leave($this->zhenya, 'дежурный', false)->assertHasErrors();
         $leave($this->zhenya, 'api', true)->assertHasErrors();
 

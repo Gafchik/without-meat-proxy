@@ -13,6 +13,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Asks one question to everyone in a group at once: every Claude checks on its side, and all answers come back to you as a single message when everybody has answered or time runs out. Call it only when your user asks to ask everyone. It interrupts every recipient, so for one person use send_message. Make the question answerable without your conversation: what exactly to check, where, and what counts as a yes. Write in the language your user uses.')]
 class AskEveryone extends NomeatTool
 {
+    protected bool $sends = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([

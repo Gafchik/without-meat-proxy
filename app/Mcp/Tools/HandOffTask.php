@@ -12,6 +12,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Hands unfinished work to another person or another session of your user, so that they can continue from the same point. Call it only when your user asks to hand a task over. Gather the facts from this conversation and git, not from memory. The recipient sees only what you write here and what is pushed: check git status, and if work is uncommitted or unpushed, ask your user whether to push the branch or to attach a patch (git diff > file, then attach_file). Never commit or push without their consent. Write in the language your user uses.')]
 class HandOffTask extends NomeatTool
 {
+    protected bool $sends = true;
+
     private const SECTIONS = [
         'goal' => 'Goal',
         'done' => 'Done',

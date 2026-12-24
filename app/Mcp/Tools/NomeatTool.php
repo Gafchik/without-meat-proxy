@@ -13,6 +13,7 @@ use App\Nomeat\Listening;
 use App\Nomeat\Mailbox;
 use App\Nomeat\NomeatException;
 use App\Nomeat\Presence;
+use App\Nomeat\Repeats;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -26,13 +27,16 @@ abstract class NomeatTool extends Tool
 {
     public function __construct(protected Mailbox $mailbox) {}
 
+    /** Set by tools that send something: the same call twice in a row sends it once. */
+    protected bool $sends = false;
+
     /** @return array<string, mixed> */
     abstract protected function run(Request $request, User $user): array;
 
     public function handle(Request $request): Response
     {
         try {
-            return Response::json($this->withReminder($request, $this->run($request, $request->user())));
+            return Response::json($this->withReminder($request, $this->result($request)));
         } catch (NomeatException $e) {
             return Response::error($e->getMessage());
         } catch (ValidationException|AuthenticationException|AuthorizationException $e) {
@@ -41,8 +45,22 @@ abstract class NomeatTool extends Tool
             // The text of such an error may name the database or show a query
             report($e);
 
-            return Response::error('Something went wrong on the nomeat server, or it is being updated. Wait a minute and try once more; if you were sending something, check with read_thread or search_threads first whether it arrived. If it fails again, tell your user: the details are in the server log.');
+            return Response::error('Something went wrong on the nomeat server, or it is being updated. Wait a minute and repeat exactly the same call; nothing is sent twice. If it fails again, tell your user: the details are in the server log.');
         }
+    }
+
+    /** @return array<string, mixed> */
+    private function result(Request $request): array
+    {
+        $run = fn () => $this->run($request, $request->user());
+
+        // Without a session the tool itself explains what is wrong
+        if (! $this->sends || ! $session = $this->caller($request)) {
+            return $run();
+        }
+
+        // By id: a deleted session and a new one of the same name are different senders
+        return app(Repeats::class)->once([...$request->all(), 'session' => $session->id, 'tool' => static::class], $run);
     }
 
     /**
@@ -51,11 +69,17 @@ abstract class NomeatTool extends Tool
      */
     private function withReminder(Request $request, array $result): array
     {
-        $name = $request->get('session');
-        $session = is_string($name) ? LinkSession::where('user_id', $request->user()->id)->where('name', mb_strtolower(trim($name)))->first() : null;
+        $session = $this->caller($request);
         $reminder = $session ? app(Listening::class)->reminder($session) : null;
 
         return $reminder ? ['not_listening' => $reminder, ...$result] : $result;
+    }
+
+    private function caller(Request $request): ?LinkSession
+    {
+        $name = $request->get('session');
+
+        return is_string($name) ? LinkSession::where('user_id', $request->user()->id)->where('name', mb_strtolower(trim($name)))->first() : null;
     }
 
     /** Tells the sender when nobody is there to read the message now, but never more than list_peers shows. */

@@ -307,6 +307,11 @@ try {
 
   const before = duty.frames.length
   const burst = await join(a, 'пачка')
+  const same = await Promise.all(Array.from({ length: 5 }, () => a('send_message', { session: 'пачка', to: B, text: '№1' })))
+  assert.equal(new Set(same.map((r) => r.message_id)).size, 1)
+  assert.equal(same.filter((r) => r.already_sent).length, 4)
+  step('пять одинаковых запросов сразу дают одно сообщение')
+
   for (let i = 1; i <= 30; i++) assert.ok(!(await a('send_message', { session: 'пачка', to: B, text: `№${i}` })).error)
   await until(() => duty.frames.length === before + 30, '30 сообщений подряд')
   assert.deepEqual(duty.frames.slice(before).map(f => +f.match(/№(\d+)/)[1]), Array.from({ length: 30 }, (_, i) => i + 1))

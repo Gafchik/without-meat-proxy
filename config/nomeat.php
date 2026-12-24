@@ -14,6 +14,8 @@ return [
     // Messages one session may send per window
     'rate_limit' => (int) env('NOMEAT_RATE_LIMIT', 30),
     'rate_window' => 600,
+    // Seconds during which the same call is taken for a repeat after a broken connection
+    'repeat_window' => 180,
 
     // Questions to everyone: how long to wait for answers and how many may be asked per window
     'poll_minutes' => 15,

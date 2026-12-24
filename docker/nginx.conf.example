@@ -29,6 +29,10 @@ server {
     # A little above nomeat.max_file
     client_max_body_size 110M;
 
+    # Idle connections sometimes die on the way without either side knowing, and the next request fails.
+    # Clients are told 5 seconds, less than the real limit, so they do not reuse one that is being closed
+    keepalive_timeout 10s 5s;
+
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     # Not $proxy_add_x_forwarded_for: a visitor could then invent an address and avoid the login limit

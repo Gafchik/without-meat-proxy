@@ -157,7 +157,7 @@ class SessionsTest extends TestCase
 
     public function test_sender_learns_that_nobody_is_there(): void
     {
-        $send = fn () => NomeatServer::actingAs($this->zhenya)->tool(SendMessage::class, ['session' => 'api', 'to' => 'gpt', 'text' => 'привет', 'from_human' => true])->assertOk();
+        $send = fn () => NomeatServer::actingAs($this->zhenya)->tool(SendMessage::class, ['session' => 'api', 'to' => 'gpt', 'text' => uniqid(), 'from_human' => true])->assertOk();
 
         $send()->assertSee(['женя/gpt is offline', 'last seen: never']);
         app(Presence::class)->mark($this->old->id);
@@ -172,7 +172,7 @@ class SessionsTest extends TestCase
         $review = $this->open('ревью', $vlad);
         $group->sessions()->attach([$this->api->id, $review->id]);
         $thread = app(Mailbox::class)->send($this->api, 'влад/ревью', 'привет', null, [], true)->thread_id;
-        $reply = fn () => NomeatServer::actingAs($vlad)->tool(Reply::class, ['session' => 'ревью', 'thread_id' => $thread, 'text' => 'да', 'from_human' => true])->assertOk();
+        $reply = fn () => NomeatServer::actingAs($vlad)->tool(Reply::class, ['session' => 'ревью', 'thread_id' => $thread, 'text' => uniqid(), 'from_human' => true])->assertOk();
 
         $reply()->assertSee('is offline');
         $group->sessions()->detach($this->api->id);
@@ -186,7 +186,7 @@ class SessionsTest extends TestCase
         $this->mock(Mailbox::class, fn (MockInterface $m) => $m->shouldReceive('ownSession')->andThrow(new RuntimeException('SQLSTATE[42P01] host=postgres')));
 
         NomeatServer::actingAs($this->zhenya)->tool(SendMessage::class, ['session' => 'api', 'to' => 'gpt', 'text' => 'привет'])
-            ->assertHasErrors()->assertSee('try once more')->assertDontSee('SQLSTATE');
+            ->assertHasErrors()->assertSee('repeat exactly the same call')->assertDontSee('SQLSTATE');
         Exceptions::assertReported(RuntimeException::class);
 
         // Mistakes in the arguments still say what is wrong

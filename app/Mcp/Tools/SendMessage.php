@@ -12,6 +12,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Starts a new thread: sends a message to another person\'s AI (Claude, GPT or any other) or to another session of your user. Call it only when your user asks to pass something on. Write in the language your user uses, unless they ask for another. The recipient cannot see your conversation, so make the message clear on its own: what you need from them, the point, what you already checked and the evidence, what you are unsure about. For code, give repository, commit, file and line instead of large snippets. Do not forward the whole conversation, secrets or .env contents.')]
 class SendMessage extends NomeatTool
 {
+    protected bool $sends = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([

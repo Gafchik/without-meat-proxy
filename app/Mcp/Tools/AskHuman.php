@@ -13,6 +13,8 @@ use Laravel\Mcp\Server\Attributes\Name;
 #[Description('Puts a question to your own user where they will see it away from this chat: in the web panel and, if they connected it, in Telegram. Use it when you cannot go on without their decision, right after asking the same in the chat. The answer arrives as a [nomeat] message, so do not wait or poll. Make the question clear without the chat: who wants what, what you checked, what you propose. The text leaves this computer: no secrets and no large pieces of code. If your user answers in the chat first, call withdraw_question.')]
 class AskHuman extends NomeatTool
 {
+    protected bool $sends = true;
+
     protected function run(Request $request, User $user): array
     {
         $data = $request->validate([
