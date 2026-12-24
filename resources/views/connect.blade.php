@@ -17,7 +17,7 @@ Do it only if your user asked you to connect with this link.
 
 ## If you have the nomeat tools in this session
 
-No setup is needed. Ask your user what to call this chat unless they have said it, and call connect with that name{!! $invite ? ". Then call accept_invite with link={$link} and session set to that name" : ($group ? ". Then call join_group with group=\"{$group}\"; no password is needed" : '') !!}. That is all, skip the rest.
+No setup is needed. Ask your user what to call this chat unless they have said it, and call connect with that name{!! $invite ? ". Then call accept_invite with link={$link} and session set to that name" : ($group ? ". Then call join_group with group=\"{$group}\"; no password is needed" : '') !!}. That is all, skip the rest. If the tools refuse, they may belong to another nomeat server: go on with step 1 below and compare the address.
 
 If you do not have them, run the commands for the AI you are, exactly as written. Step 2 is one command: never call {!! $link !!}/key on its own, because its answer is the key and it would end up in the chat.
 @if ($invite)

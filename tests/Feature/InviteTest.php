@@ -117,6 +117,10 @@ class InviteTest extends TestCase
         $this->assertSame([$people, 0], [User::count(), $oleg->tokens()->count()]);
         $this->tool($late, AcceptInvite::class, ['link' => $link])->assertHasErrors()->assertDontSee('mobius');
         $this->assertSame(0, $late->groups()->count());
+
+        // An old entry in the settings leads to another server, and a new link is not to blame
+        $this->tool($late, AcceptInvite::class, ['link' => 'https://other.example/connect/'.str_repeat('a', 48)])
+            ->assertHasErrors()->assertSee('another nomeat server, other.example');
     }
 
     public function test_only_the_creator_invites_and_an_invitation_dies_with_the_group(): void
