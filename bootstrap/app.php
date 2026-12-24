@@ -20,6 +20,9 @@ return Application::configure(basePath: dirname(__DIR__))
         then: fn () => Route::middleware([SubstituteBindings::class])->group(base_path('routes/files.php')),
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // The ports are open only on the machine itself, so a request can come only through its own nginx.
+        // Without this, links would start with http and all visitors would share one login limit
+        $middleware->trustProxies(at: '*', headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
         // Only the web panel redirects; /mcp answers 401 because it always renders JSON
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo('/groups');

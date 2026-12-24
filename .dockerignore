@@ -1,7 +1,16 @@
 .git
 .env
+.env.*
+!.env.example
 vendor
 node_modules
 storage/logs/*
 storage/app/private/*
 storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/testing/*
+storage/framework/views/*
+bootstrap/cache/*.php
+public/build
+public/hot
+backups
