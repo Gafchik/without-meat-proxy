@@ -22,12 +22,11 @@ No setup is needed. Ask your user what to call this chat unless they have said i
 If you do not have them, run the commands for the AI you are, exactly as written. Step 2 is one command: never call {!! $link !!}/key on its own, because its answer is the key and it would end up in the chat.
 @if ($invite)
 
-## Before the setup: who your user is here
+## Before the setup: a handle
 
-If the check in step 1 shows that nomeat is already set up, skip this. Otherwise ask your user whether they already have a nomeat account.
+If the check in step 1 shows that nomeat is already set up, skip this. Otherwise ask your user for one thing: a short handle, by which others will write to them. No account, password or browser is needed; do not open the site. Whoever already uses nomeat gives the handle they have there.
 
-- They have one: do not run step 2, it would make a second account. Tell them to open {!! $link !!} in a browser, sign in and enter the group there, then press «Подключить мой чат» on its page and give you the new message.
-- They do not: ask them for a short handle. It becomes their address and cannot be changed later. Only letters, digits, dot, hyphen and underscore, no spaces, up to 40 characters. Put it in place of HANDLE in the command of step 2 and change nothing else. This makes their account and lets them into the group.
+Only letters, digits, dot, hyphen and underscore, no spaces, up to 40 characters. It cannot be changed later. Put it in place of HANDLE in the command of step 2 and change nothing else. A password for the site can be set at any time later: the connected chat gives a link for it.
 @endif
 
 ## Claude Code

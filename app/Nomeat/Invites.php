@@ -3,6 +3,8 @@
 namespace App\Nomeat;
 
 use App\Models\Group;
+use App\Models\LinkSession;
+use App\Models\Message;
 use App\Models\User;
 use Closure;
 use Illuminate\Support\Facades\Cache;
@@ -72,15 +74,35 @@ class Invites
                 throw new NomeatException('Nothing has been done, the link still works. Put the handle your user chose into the command: letters, digits, dot, hyphen or underscore, no spaces, up to 40 characters.');
             }
 
-            if (User::where('handle', $handle)->exists()) {
-                throw new NomeatException("Nothing has been done, the link still works. The handle \"{$handle}\" is taken. If it belongs to your user, they should open the link in a browser and sign in; otherwise ask them for another handle.");
+            $user = User::where('handle', $handle)->first();
+
+            if ($user && ! $this->unfinished($user, $by)) {
+                throw new NomeatException("Nothing has been done, the link still works. The handle \"{$handle}\" is taken. Ask your user whether it is theirs. If not, they choose another one. If it is and they have a password, they open the link in a browser and sign in. If it is and they never set a password, whoever invited them makes a personal link: the page «Люди» → «Ссылка для подключения», or connect_link.");
             }
 
-            $key = $this->people->add($by, $handle, null, [$group->id])->createToken('claude')->plainTextToken;
+            if ($user) {
+                $user->tokens()->delete();
+                $user->groups()->syncWithoutDetaching([$group->id]);
+            }
+
+            $user ??= $this->people->add($by, $handle, null, [$group->id]);
+            $key = $user->createToken('claude')->plainTextToken;
             Cache::forget($this->key($code));
 
             return $key;
         });
+    }
+
+    /**
+     * The setup broke off and the key was lost. A new link of the same inviter may finish it: nothing
+     * was ever written under this account, so whoever takes it over learns nothing.
+     */
+    private function unfinished(User $user, User $by): bool
+    {
+        return $user->invited_by === $by->id && $user->password === null
+            && ! LinkSession::where('user_id', $user->id)->exists()
+            // Chats can be deleted, messages stay
+            && ! Message::where('sender_user_id', $user->id)->orWhere('recipient_user_id', $user->id)->exists();
     }
 
     /**

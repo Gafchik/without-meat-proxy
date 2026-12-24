@@ -51,6 +51,7 @@ class Connect extends NomeatTool
             'session_key' => $result['key'],
             'groups' => app(Groups::class)->ofSession($session)->pluck('name'),
             'unread' => $result['pending'],
+            'no_password_yet' => $user->password === null && ! $result['resumed'] ? 'Your user is connected without a password, and everything about messages works like that. Mention once, in one sentence: when they want to use the site or create groups, they can ask you for a link to set a password (panel_access without a handle).' : null,
             $result['resumed'] ? 'new_group_notes' : 'group_notes' => $notes->isEmpty() ? null : $notes->map($this->presentNote(...)),
             'next_step' => $this->nextStep($session, $result['url'], $codex),
             'groups_your_user_created' => $session->user->groups()->where('owner_id', $session->user_id)->orderBy('name')->pluck('name'),

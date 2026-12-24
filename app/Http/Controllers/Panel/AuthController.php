@@ -19,6 +19,8 @@ class AuthController extends Controller
 {
     private const PASSWORD = ['required', 'string', 'min:10', 'max:200', 'confirmed'];
 
+    private const TAKEN = 'Такое имя уже занято. Если это ты и подключался через чат, попроси его: «дай ссылку на панель nomeat».';
+
     private const PASSWORD_MESSAGES = ['password.min' => 'Минимум 10 символов.', 'password.confirmed' => 'Пароли не совпадают.', 'password.*' => 'Введи пароль.'];
 
     public function show(): Response
@@ -43,7 +45,7 @@ class AuthController extends Controller
             'password' => self::PASSWORD,
         ], [
             'handle.required' => 'Придумай имя.',
-            'handle.unique' => 'Такое имя уже занято.',
+            'handle.unique' => self::TAKEN,
             'handle.*' => 'До 40 символов, без пробелов: буквы, цифры, точка, дефис, подчёркивание.',
             ...self::PASSWORD_MESSAGES,
         ]);
@@ -57,7 +59,7 @@ class AuthController extends Controller
         try {
             $user = User::create([...$data, 'name' => $data['handle'], 'is_admin' => true]);
         } catch (UniqueConstraintViolationException) {
-            throw ValidationException::withMessages(['handle' => 'Такое имя уже занято.']);
+            throw ValidationException::withMessages(['handle' => self::TAKEN]);
         }
 
         Auth::login($user, remember: true);

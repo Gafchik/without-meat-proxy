@@ -17,6 +17,7 @@ const submit = () => form.post('/login', { onError: () => form.reset('password')
       <Field v-model="form.password" label="Пароль" type="password" name="password" autocomplete="current-password" required :error="form.errors.password" />
       <button class="btn btn-main w-full" :disabled="form.processing">Войти</button>
     </form>
+    <p class="muted mt-5 text-center">Подключил чат, а пароля нет? Попроси его: «дай ссылку на панель nomeat».</p>
     <p v-if="registration" class="mt-5 text-center text-sm">Впервые здесь? <Link href="/register" class="underline">Зарегистрироваться</Link></p>
   </main>
 </template>

@@ -78,6 +78,30 @@ class InviteTest extends TestCase
         $this->assertNull(User::firstWhere('handle', 'второй'));
     }
 
+    public function test_a_broken_off_setup_can_be_finished_but_a_used_account_is_never_given_away(): void
+    {
+        $first = $this->post($this->invite().'/key', ['handle' => 'влад'])->assertOk()->getContent();
+        $vlad = User::firstWhere('handle', 'влад');
+
+        // The key got lost: another link of the same inviter gives a new one, and the old one stops working
+        $second = $this->post($this->invite().'/key', ['handle' => 'влад'])->assertOk()->getContent();
+        $this->assertNotSame($first, $second);
+        $this->assertSame([1, 1], [$vlad->tokens()->count(), User::where('handle', 'влад')->count()]);
+
+        // Somebody else's invitation must not reach this account
+        $oleg = User::factory()->create(['handle' => 'олег']);
+        $foreign = app(Invites::class)->create($oleg, app(Groups::class)->create($oleg, 'чужая', null, true));
+        $this->post("{$foreign}/key", ['handle' => 'влад'])->assertStatus(422);
+
+        // Neither may anybody take over an account with a chat, or with a password
+        $session = LinkSession::create(['user_id' => $vlad->id, 'name' => 'api', 'key_hash' => 'x']);
+        $this->post($this->invite().'/key', ['handle' => 'влад'])->assertStatus(422)->assertSee('taken');
+        $session->delete();
+        $vlad->update(['password' => 'длинный-пароль']);
+        $this->post($this->invite().'/key', ['handle' => 'влад'])->assertStatus(422);
+        $this->assertSame(1, $vlad->tokens()->count());
+    }
+
     public function test_own_chat_is_connected_from_the_page_of_a_group(): void
     {
         $this->zhenya->update(['is_admin' => true]);
