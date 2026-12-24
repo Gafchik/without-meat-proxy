@@ -1,14 +1,30 @@
-# On a server, on top of compose.yaml: the code lives in the image, memory is limited, the database is copied every day.
+# On a server, on top of compose.yaml: the code lives in the image, nothing runs as root, memory is limited, the database is copied every day.
 # docker/deploy.sh uses it
 
 x-server: &server
   image: nomeat-app:server
   pull_policy: never
   volumes: !override ["files:/app/storage/app"]
+  user: www-data
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  depends_on:
+    files-owner: { condition: service_completed_successfully }
   logging: &logging
     options: { max-size: 10m, max-file: "3" }
 
 services:
+  # Files of earlier versions belong to root, and the app does not run as root any more
+  files-owner:
+    image: nomeat-app:server
+    pull_policy: never
+    user: root
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    volumes: ["files:/app/storage/app"]
+    networks: [inner]
+    command: chown -R www-data:www-data /app/storage/app
+
   app:
     <<: *server
     mem_limit: 384m
@@ -33,33 +49,26 @@ services:
     mem_limit: 96m
     logging: *logging
 
-  # One copy a day into ./backups. Old copies are not deleted, look at the folder now and then
+  # One encrypted copy a day into ./backups, kept for BACKUP_DAYS. Take them off this server as well, see README
   backup:
-    image: postgres:17-alpine
+    image: nomeat-backup:server
+    pull_policy: never
     restart: unless-stopped
     mem_limit: 64m
     logging: *logging
+    networks: [inner]
+    security_opt: ["no-new-privileges:true"]
     environment:
       PGHOST: postgres
       PGDATABASE: ${DB_DATABASE}
       PGUSER: ${DB_USERNAME}
       PGPASSWORD: ${DB_PASSWORD}
+      BACKUP_KEY: ${BACKUP_KEY:-}
+      BACKUP_DAYS: ${BACKUP_DAYS:-30}
     volumes: ["./backups:/backups"]
     # The app creates the tables first, otherwise the first copy would be empty
     depends_on:
       app: { condition: service_healthy }
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        umask 077
-        while true; do
-          if pg_dump -Fc -f "/backups/nomeat-$$(date +%F-%H%M).dump"; then
-            sleep 86400
-          else
-            echo "backup failed, next try in 10 minutes" >&2
-            sleep 600
-          fi
-        done
 
 volumes:
   files:

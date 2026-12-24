@@ -1,4 +1,6 @@
 # nginx in front of nomeat. Replace DOMAIN with yours; get the certificate first
+limit_conn_zone $binary_remote_addr zone=nomeat_connections:10m;
+
 server {
     listen 80;
     listen [::]:80;
@@ -28,8 +30,14 @@ server {
     # An ordinary error, such as a restart of the app, is written down together with the address
     error_log /var/log/nginx/error.log crit;
 
-    # A little above nomeat.max_file
-    client_max_body_size 110M;
+    server_tokens off;
+
+    # Messages are small. Only files need more, see below
+    client_max_body_size 2M;
+    # Slow visitors must not hold the server. Every listening chat keeps one connection open
+    client_header_timeout 15s;
+    client_body_timeout 30s;
+    limit_conn nomeat_connections 100;
 
     # Idle connections sometimes die on the way without either side knowing, and the next request fails.
     # Clients are told 5 seconds, less than the real limit, so they do not reuse one that is being closed
@@ -48,6 +56,15 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 1h;
+    }
+
+    location /files/ {
+        # A little above nomeat.max_file
+        client_max_body_size 110M;
+        # Straight to the app, which checks the link first
+        proxy_request_buffering off;
+        proxy_pass http://127.0.0.1:8090;
+        proxy_read_timeout 120s;
     }
 
     location / {

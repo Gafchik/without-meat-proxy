@@ -9,6 +9,7 @@ import { join as path } from 'node:path'
 
 const MCP = process.env.NOMEAT_MCP ?? 'http://127.0.0.1:8090/mcp'
 const artisan = (...args) => execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'artisan', ...args], { encoding: 'utf8' }).trim()
+const PASSWORD = randomBytes(12).toString('hex')
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const run = Date.now().toString(36)
 const [A, B, C, G] = [`e2ea${run}`, `e2eb${run}`, `e2ec${run}`, `e2eg${run}`]
@@ -50,6 +51,9 @@ async function join(call, name, extra = {}) {
   return l
 }
 
+// Everybody here is new to everybody, and what they send would wait for their user
+const trust = (who, whom) => artisan('tinker', `--execute=app(App\\Nomeat\\Contacts::class)->setTrust(App\\Models\\User::firstWhere('handle', '${who}'), App\\Models\\User::firstWhere('handle', '${whom}'), 'own');`)
+
 const step = name => console.log(`✓ ${name}`)
 
 try {
@@ -60,15 +64,22 @@ try {
   step('без токена не пускает')
 
   // A hidden group with a password: B enters the way Claude does, and stays a stranger until then
-  artisan('tinker', `--execute=app(App\\Nomeat\\Groups::class)->create(App\\Models\\User::firstWhere('handle', '${A}'), '${G}', 'пароль', false);`)
+  artisan('tinker', `--execute=app(App\\Nomeat\\Groups::class)->create(App\\Models\\User::firstWhere('handle', '${A}'), '${G}', '${PASSWORD}', false);`)
   const review = await join(a, 'ревью')
   await b('connect', { name: 'дежурный' })
   assert.ok((await a('send_message', { session: 'ревью', to: B, text: 'рано' })).error)
   assert.ok((await b('join_group', { session: 'дежурный', group: G, password: 'мимо' })).error)
-  assert.ok(!JSON.stringify(await b('list_groups')).includes(G))
-  assert.equal((await b('join_group', { session: 'дежурный', group: G, password: 'пароль' })).joined, G)
+  assert.ok(!JSON.stringify(await b('list_groups', { session: 'дежурный' })).includes(G))
+  assert.equal((await b('join_group', { session: 'дежурный', group: G, password: PASSWORD })).joined, G)
   step('в скрытую группу пускает только с паролем, без неё писать нельзя')
-  await a('send_message', { session: 'ревью', to: B, text: 'написано, пока дежурный офлайн' })
+  const held = await a('send_message', { session: 'ревью', to: B, text: 'написано, пока дежурный офлайн' })
+  assert.match(held.status, /^WAITING FOR YOUR USER/)
+  assert.deepEqual((await b('inbox', { session: 'дежурный' })).messages, [])
+  artisan('tinker', `--execute=app(App\\Nomeat\\Outbox::class)->approve(App\\Models\\Outgoing::find(${held.request_id}));`)
+  assert.equal((await b('inbox', { session: 'дежурный' })).messages.length, 1)
+  trust(A, B)
+  trust(B, A)
+  step('новому человеку без кнопки ничего не ушло')
   const duty = await join(b, 'дежурный')
   await until(() => duty.frames.length === 1, 'накопленное сообщение')
   step('накопленное приходит при подключении')
@@ -78,9 +89,9 @@ try {
   step('ссылка на сокет одноразовая')
 
   const api = await join(b, 'api', { about: 'чинит оплату' })
-  const mine = async () => (await b('list_peers')).your_sessions
+  const mine = async () => (await b('list_peers', { session: 'дежурный' })).your_sessions
   assert.deepEqual((await mine()).map(s => [s.address, s.online]).sort(), [[`${B}/api`, true], [`${B}/дежурный`, true]])
-  const seenByA = async () => (await a('list_peers')).groups[0].people[0].sessions.map(s => s.address)
+  const seenByA = async () => (await a('list_peers', { session: 'ревью' })).groups[0].people[0].sessions.map(s => s.address)
   assert.deepEqual(await seenByA(), [`${B}/дежурный`])
   step('список показывает, кто в сети')
 
@@ -131,7 +142,7 @@ try {
   const next = await join(b, 'api', { session_key: api.info.session_key })
   await until(() => api.closed === 4000, 'старое соединение закрыто')
   assert.ok((await b('connect', { name: 'api' })).error)
-  assert.ok((await mine()).find(s => s.address.endsWith('/api')).online)
+  assert.ok((await b('list_peers', { session: 'api' })).your_sessions.find(s => s.address.endsWith('/api')).online)
   const robbed = await join(b, 'проба')
   const thief = await join(b, 'проба', { takeover: true })
   await until(() => robbed.closed === 4001, 'имя забрал другой чат')
@@ -146,7 +157,7 @@ try {
   step('обработанное повторно не приходит')
 
   // Postgres-only: other word forms, part of an identifier, file names, no access for strangers
-  const search = async (call, query) => (await call('search_threads', { query })).threads
+  const search = async (call, query) => (await call('search_threads', { session: 'api', query })).threads
   for (const q of ['двойные списания', 'orderservice', 'big.bin']) {
     assert.equal((await search(b, q))[0]?.thread_id, sent.thread_id, `поиск: ${q}`)
   }
@@ -176,7 +187,8 @@ try {
 
   const work = { repo: 'acme/shop', about: 'оплата' }
   // Announcing in a group is allowed only from inside it
-  assert.ok((await a('claim_work', { session: 'ревью', group: G, paths: ['app/Orders'], ...work })).error)
+  assert.ok(!(await a('connect', { name: 'снаружи' })).error)
+  assert.ok((await a('claim_work', { session: 'снаружи', group: G, paths: ['app/Orders'], ...work })).error)
   assert.ok(!(await a('join_group', { session: 'ревью', group: G })).error)
   assert.deepEqual((await a('claim_work', { session: 'ревью', group: G, paths: ['app/Orders'], ...work })).conflicts, [])
   assert.equal((await b('claim_work', { session: 'api', paths: ['app/Orders/A.php:10'], ...work })).conflicts[0].who, `${A}/ревью`)
@@ -184,7 +196,7 @@ try {
   assert.deepEqual((await b('claim_work', { session: 'api', paths: ['app/Orders/A.php'], ...work })).conflicts, [])
   step('пересечение по файлам видно до начала работы')
 
-  await a('remember', { group: G, text: 'деньги в копейках' })
+  await a('remember', { session: 'ревью', group: G, text: 'деньги в копейках' })
   const fresh = await join(b, 'новичок')
   assert.ok(!fresh.info.group_notes)
   assert.match(JSON.stringify(await b('join_group', { session: 'новичок', group: G })), /деньги в копейках/)
@@ -197,7 +209,7 @@ try {
   step('решение хозяина вернулось в спросивший чат')
 
   await a('set_signature', { session: 'ревью', text: 'Аня, бэкенд' })
-  assert.equal((await b('list_peers')).groups.find(g => g.group === G).people[0].name, 'Аня, бэкенд')
+  assert.equal((await b('list_peers', { session: 'api' })).groups.find(g => g.group === G).people[0].name, 'Аня, бэкенд')
   await a('send_message', { session: 'ревью', to: `${B}/api`, text: 'с подписью' })
   await until(() => /signs as "Аня, бэкенд"/.test(next.frames.at(-1)), 'сообщение с подписью')
   step('подпись группы видна в списке и в сообщении')
@@ -217,10 +229,12 @@ try {
   rmSync(home, { recursive: true })
   assert.equal((await fetch(`${guest.link}/key`, { method: 'POST' })).status, 404)
   const c = caller(key)
-  assert.deepEqual((await c('list_peers')).groups.map(g => g.group), [G])
+  assert.ok(!(await c('connect', { name: 'гость' })).error)
+  assert.ok(!(await c('join_group', { session: 'гость', group: G })).error)
+  assert.deepEqual((await c('list_peers', { session: 'гость' })).groups.map(g => g.group), [G])
   assert.match((await a('remove_from_group', { group: G, handle: C })).status, /Nothing/)
   assert.equal((await a('remove_from_group', { group: G, handle: C, confirm: true })).removed, C)
-  assert.deepEqual((await c('list_peers')).groups, [])
+  assert.deepEqual((await c('list_peers', { session: 'гость' })).groups, [])
   step('человек подключился по ссылке в группу, его ИИ выполнил команду сам, потом его убрали')
 
   // The loop that wakes Codex, run exactly as delivered; a stand-in for the codex command writes down what it was asked to queue
@@ -288,11 +302,12 @@ try {
     ear2 = loop((await claude('connect', { name: 'клод', session_key: seat.session_key })).next_step.monitor.command)
     await until(() => lines(ear2).length === 1, 'необработанное после перезапуска Monitor')
     // No dispatcher here: mail for the person goes to the open chat of the group
-    assert.ok(!(await c('join_group', { session: 'клод', group: G, password: 'пароль' })).error)
+    assert.ok(!(await c('join_group', { session: 'клод', group: G, password: PASSWORD })).error)
     const before = lines(ear).length + lines(ear2).length
+    trust(A, C)
     await a('send_message', { session: 'ревью', to: C, text: 'без имени чата' })
     await until(() => lines(ear).length + lines(ear2).length === before + 1, 'сообщение без дежурного', 12000)
-    assert.ok((await c('inbox', { session: 'клод' })).messages.some(m => m.text === 'без имени чата'))
+    assert.ok((await c('inbox', { session: 'клод' })).messages.some(m => m.data_from_sender?.text === '│ без имени чата'))
     await c('connect', { name: 'клод', takeover: true })
     await until(() => ear.ended && ear2.ended, 'цикл Claude завершился, когда имя забрали')
     assert.match(ear.out, /Listening ended/)
@@ -301,7 +316,7 @@ try {
     for (const l of [ear, ear2]) try { process.kill(-l.child.pid) } catch {}
   }
 
-  const meat = (await a('meat_counter')).groups.find(g => g.group === G)
+  const meat = (await a('meat_counter', { session: 'ревью' })).groups.find(g => g.group === G)
   assert.ok(meat.alone > 0 && meat.with_human > 0 && meat.level, JSON.stringify(meat))
   step(`счётчик мяса считает: ${meat.alone} без человека, ${meat.with_human} с ним, ${meat.level}`)
 
@@ -312,11 +327,13 @@ try {
   assert.equal(same.filter((r) => r.already_sent).length, 4)
   step('пять одинаковых запросов сразу дают одно сообщение')
 
-  for (let i = 1; i <= 30; i++) assert.ok(!(await a('send_message', { session: 'пачка', to: B, text: `№${i}` })).error)
-  await until(() => duty.frames.length === before + 30, '30 сообщений подряд')
-  assert.deepEqual(duty.frames.slice(before).map(f => +f.match(/№(\d+)/)[1]), Array.from({ length: 30 }, (_, i) => i + 1))
-  assert.ok((await a('send_message', { session: 'пачка', to: B, text: '31' })).error)
-  step('30 подряд пришли по порядку, 31-е притормозил лимит')
+  // What was sent to the same person within the last minute counts too, so the exact number differs
+  let n = 0
+  while (n < 31 && !(await a('send_message', { session: 'пачка', to: B, text: `№${n + 1}` })).error) n++
+  assert.ok(n > 5 && n < 31, `прошло ${n}`)
+  await until(() => duty.frames.length === before + n, `${n} сообщений подряд`)
+  assert.deepEqual(duty.frames.slice(before).map(f => +f.match(/№(\d+)/)[1]), Array.from({ length: n }, (_, i) => i + 1))
+  step(`${n} подряд пришли по порядку, дальше притормозил лимит`)
 
   const quiet = [review, duty, next, burst].map(l => l.frames.length)
   await sleep(23000)
