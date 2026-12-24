@@ -1,0 +1,76 @@
+name: checks
+
+on:
+  push:
+  pull_request:
+  # New holes are found in old packages too
+  schedule:
+    - cron: '17 5 * * 1'
+
+# Nothing here writes to the repository, and no secrets are used
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.5'
+          extensions: gd, intl, pcntl, pdo_sqlite, zip
+          coverage: none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: cp .env.example .env
+      - run: composer install --no-interaction --prefer-dist
+      - run: php artisan key:generate
+      - run: npm ci --ignore-scripts --no-fund
+      - run: npm run build
+      - run: vendor/bin/pint --test
+      - run: php artisan test
+      - run: sh tests/plugin/run.sh
+
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: composer audit --locked
+      - run: npm audit --audit-level=high
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      # v8.30.1
+      - run: docker run --rm --network none -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --no-banner --redact -v
+
+  # The same containers as on a server: not root, with a real database
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: compose.yaml:compose.server.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: sh tests/e2e/env.sh > .env
+      - run: docker build -q -f docker/Dockerfile -t nomeat-app:server .
+      - run: docker build -q -f docker/backup.Dockerfile -t nomeat-backup:server .
+      - run: docker compose up -d --no-build --wait
+      - run: node tests/e2e/run.mjs
+      - if: failure()
+        run: docker compose logs --tail 100
