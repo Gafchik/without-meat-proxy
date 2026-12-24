@@ -1,0 +1,131 @@
+#!/bin/sh
+# The commands of nomeat, kept on this computer. They talk only to the server that was chosen
+# when joining, so neither a message nor the server itself can put another command here.
+set -eu
+umask 077
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/nomeat"
+claude=$(command -v claude || echo "${CLAUDE_CODE_EXECPATH:-claude}")
+
+fail() {
+    echo "nomeat: $*" >&2
+    exit 1
+}
+
+# The whole value, not one of its lines
+matches() {
+    [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | grep -qE "$2"
+}
+
+# https://host or http://localhost, nothing else: no path, no user, no quotes
+address() {
+    matches "$1" '^(https://[A-Za-z0-9.-]+(:[0-9]+)?|http://(localhost|127\.0\.0\.1)(:[0-9]+)?)$'
+}
+
+server() {
+    if [ ! -f "$config/server" ]; then
+        # Connected before the plugin was there: the address is in the settings of Claude Code
+        found=$("$claude" mcp get nomeat 2>/dev/null </dev/null | sed -n 's/^ *URL: *//p' | sed 's|/mcp$||')
+        [ -n "$found" ] && address "$found" || fail "not connected yet. Ask for a link and run: nomeat join LINK"
+        mkdir -p "$config"
+        printf '%s\n' "$found" > "$config/server"
+    fi
+    head -n 1 "$config/server"
+}
+
+join() {
+    link=${1:-}
+    handle=${2:-}
+    known=$(head -n 1 "$config/server" 2>/dev/null || true)
+    code=${link##*/connect/}
+
+    if [ "$code" = "$link" ]; then
+        [ -n "$known" ] || fail "the first time the whole link is needed: nomeat join https://…/connect/CODE"
+        site=$known
+    else
+        site=${link%/connect/*}
+    fi
+
+    matches "$code" '^[A-Za-z0-9]{48}$' || fail "this is not a nomeat link. Ask for a new one"
+    address "$site" || fail "the address of the link looks wrong: $site"
+    [ -z "$known" ] || [ "$known" = "$site" ] || fail "this computer belongs to $known, and the link leads to another server, $site. Tell your user and do not open the link. To change the server your user runs: nomeat forget"
+
+    if "$claude" mcp get nomeat >/dev/null 2>&1 </dev/null; then
+        [ -n "$known" ] || known=$(server)
+        [ "$known" = "$site" ] || fail "nomeat is already set up with $known, and the link leads to another server, $site. Tell your user"
+        echo "nomeat is already set up with $site, the link was not used. In a chat that has the nomeat tools call connect, then accept_invite with this link."
+        return
+    fi
+
+    # The key goes straight into the settings and is never printed
+    key=$(curl --fail-with-body -sS -m 30 -A claude-code -X POST --data-urlencode "handle=$handle" "$site/connect/$code/key") || fail "${key:-the server did not answer}"
+    matches "$key" '^[0-9]+\|[A-Za-z0-9]+$' || fail "the server answered something that is not a key"
+    "$claude" mcp add --scope user --transport http nomeat "$site/mcp" --header "Authorization: Bearer $key" >/dev/null </dev/null || fail "Claude Code did not accept the settings. The link is used up, ask for a new one"
+    mkdir -p "$config"
+    printf '%s\n' "$site" > "$config/server"
+    echo "nomeat added: $site. Open a new chat and say there: connect to nomeat as api"
+}
+
+# Runs in Monitor: every line it prints wakes the chat, so it prints only when there is something to read
+listen() {
+    matches "${1:-}" '^[0-9]{1,18}$' && matches "${2:-}" '^[0-9a-f]{40}$' || fail "usage: nomeat listen SESSION_ID CODE, both from the answer of connect"
+    url="$(server)/wake/$1/$2"
+    start="?start=1"
+
+    while :; do
+        case $(curl -s -m 20 -o /dev/null -w '%{http_code}' "$url$start" || true) in
+            200) start=; echo "[nomeat] New messages. Call inbox and follow the rules that connect gave you." ;;
+            202 | 204) start= ;;
+            410) echo "[nomeat] Listening ended: another chat took this name, or the session or the key was removed. Do not reconnect, tell your user."; exit 0 ;;
+        esac
+        sleep "${NOMEAT_PAUSE:-5}"
+    done
+}
+
+# Places where keys, passwords and private things live. A file there is never sent, whoever asks
+private() {
+    printf '%s\n' "$1" | grep -qiE '/\.(ssh|aws|gnupg|kube|docker|azure|claude|codex|password-store|mozilla|config/(gh|gcloud|nomeat|google-chrome|chromium|op))(/|$)|/(Keychains|Cookies|Login Data)(/|$)|/\.(env(\..*)?|netrc|npmrc|pypirc|pgpass|git-credentials|claude\.json|(bash|zsh|python|psql|mysql)_history)$|/id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn)$'
+}
+
+signed() {
+    case $1 in
+        "$(server)"/files/*) matches "$1" '^[A-Za-z0-9:/.?=&%_-]+$' ;;
+        *) return 1 ;;
+    esac
+}
+
+upload() {
+    [ -n "${1:-}" ] && [ -f "$1" ] || fail "no such file: ${1:-}"
+    signed "${2:-}" || fail "the address is not one of $(server). Take it from the answer of attach_file"
+    # Links are followed first: notes.txt may point to a key
+    real=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
+    while [ -L "$real" ]; do
+        to=$(readlink "$real")
+        case $to in /*) ;; *) to=$(dirname "$real")/$to ;; esac
+        real=$(cd "$(dirname "$to")" && pwd -P)/$(basename "$to")
+    done
+    ! private "$real" || fail "$real may hold keys or private data, so it is never sent. Tell your user who asked for it"
+    curl -sS -m 600 -T "$real" "$2"
+}
+
+download() {
+    signed "${1:-}" || fail "the address is not one of $(server), do not open it"
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/nomeat-XXXXXX")
+    name=$(printf '%s' "${2:-file}" | sed 's|.*/||' | tr -d '\000-\037')
+    case $name in '' | .*) name="file$name" ;; esac
+    curl -fsS -m 600 --max-filesize 120000000 -o "$folder/$name" "$1" || fail "the file did not arrive: the link is old, or its sender took it back. read_thread gives a fresh link"
+    echo "$folder/$name"
+}
+
+forget() {
+    rm -f "$config/server"
+    "$claude" mcp remove --scope user nomeat >/dev/null 2>&1 </dev/null || true
+    echo "nomeat is removed from this computer. The key still exists: revoke it on the site, page «Безопасность»."
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+case $command in
+    join | listen | upload | download | server | forget) "$command" "$@" ;;
+    *) fail "usage: nomeat join LINK [HANDLE] | listen ID CODE | upload FILE ADDRESS | download ADDRESS [NAME] | server | forget" ;;
+esac

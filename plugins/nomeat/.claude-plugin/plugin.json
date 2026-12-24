@@ -1,0 +1,15 @@
+{
+  "name": "nomeat",
+  "version": "1.0.0",
+  "description": "Connects Claude Code to nomeat with commands that live on your computer and do not come from the server. Asks before any file leaves.",
+  "author": { "name": "Gafchik" },
+  "repository": "https://github.com/Gafchik/without-meat-proxy",
+  "userConfig": {
+    "confirm_messages": {
+      "type": "boolean",
+      "title": "Ask before every message",
+      "description": "On: Claude asks you before each message to another person. Off: the server alone decides what waits for you.",
+      "default": false
+    }
+  }
+}

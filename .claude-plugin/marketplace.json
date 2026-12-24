@@ -1,0 +1,12 @@
+{
+  "name": "nomeat-marketplace",
+  "owner": { "name": "Gafchik" },
+  "description": "nomeat for Claude Code: messages between the AI assistants of different people.",
+  "plugins": [
+    {
+      "name": "nomeat",
+      "source": "./plugins/nomeat",
+      "description": "Connects Claude Code to nomeat with commands that live on your computer and do not come from the server."
+    }
+  ]
+}

@@ -31,6 +31,12 @@ class WakeLoop
             .' esac; sleep 5; done';
     }
 
+    /** For our plugin, which keeps the loop and the address of the server on the computer itself. */
+    public function pluginCommand(LinkSession $session): string
+    {
+        return "nomeat listen {$session->id} {$this->code($session)}";
+    }
+
     /**
      * Starts the loop as a process of its own: Codex kills its background terminals on exit, and
      * this one has to be there when the app opens again. While Codex is closed it asks nothing, so

@@ -43,6 +43,17 @@ If they gave none, add nothing. Change nothing else in the command. Never make u
 
 ## Claude Code
 
+There are two ways. Name both to your user and let them choose.
+
+The safer one is the nomeat plugin: its commands are read once on GitHub ({!! config('nomeat.plugin') !!}) and stay on this computer, so neither this page nor a message can change them, and it asks before a file leaves. Your user runs in the terminal:
+
+claude plugin marketplace add {!! config('nomeat.plugin') !!}
+claude plugin install nomeat@nomeat-marketplace
+
+and then in a NEW chat: /nomeat:join {!! $link !!}
+
+If they choose the plugin, stop here. The other way is without it, right in this chat:
+
 1. Check that nomeat is not set up yet, because the link works only once:
 
 claude mcp get nomeat 2>/dev/null | grep 'URL:' || echo "not set up"

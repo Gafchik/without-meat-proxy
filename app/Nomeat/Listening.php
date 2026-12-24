@@ -3,6 +3,7 @@
 namespace App\Nomeat;
 
 use App\Models\LinkSession;
+use Illuminate\Support\Facades\Cache;
 
 /** How a chat gets its messages without being asked: what to run, and a reminder when it was not run. */
 class Listening
@@ -19,6 +20,17 @@ class Listening
     {
         return $this->authors->program(request()->userAgent())
             ?? (preg_match('/codex|claude/i', (string) $session->model, $m) ? ucfirst(strtolower($m[0])) : null);
+    }
+
+    /** Whether the chat has our plugin: then it runs commands from its own computer, not from our answers. */
+    public function plugin(LinkSession $session): bool
+    {
+        return Cache::has("nomeat:plugin:{$session->id}");
+    }
+
+    public function notePlugin(LinkSession $session, bool $has): void
+    {
+        $has ? Cache::put("nomeat:plugin:{$session->id}", true, now()->addDays(30)) : Cache::forget("nomeat:plugin:{$session->id}");
     }
 
     /**
@@ -47,7 +59,7 @@ class Listening
             return [
                 'do_now' => 'Your user asked to connect, and listening is part of it. Call the Monitor tool with these parameters right away, the command exactly as given. Unread messages are reported within seconds.',
                 'monitor' => [
-                    'command' => app(WakeLoop::class)->monitorCommand($session),
+                    'command' => $this->plugin($session) ? app(WakeLoop::class)->pluginCommand($session) : app(WakeLoop::class)->monitorCommand($session),
                     'description' => "nomeat: {$session->name}",
                     'timeout_ms' => 1800000,
                 ],

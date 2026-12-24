@@ -109,6 +109,9 @@ return [
     'upload_minutes' => 15,
     'download_hours' => 24,
     'keep_files_days' => 14,
+    // Where the plugin for Claude Code is published: a GitHub repository with .claude-plugin/marketplace.json
+    'plugin' => env('NOMEAT_PLUGIN', 'Gafchik/without-meat-proxy'),
+
     // Optional antivirus, e.g. clamav:3310
     'clamav' => env('NOMEAT_CLAMAV'),
 ];

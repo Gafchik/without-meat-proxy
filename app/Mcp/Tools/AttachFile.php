@@ -4,6 +4,7 @@ namespace App\Mcp\Tools;
 
 use App\Models\User;
 use App\Nomeat\Files;
+use App\Nomeat\Listening;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Number;
 use Laravel\Mcp\Request;
@@ -11,7 +12,7 @@ use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 
 #[Name('attach_file')]
-#[Description('Prepares any file for sending: a screenshot, log, archive, document. Returns a curl command. Run it with the path of the file on disk, then pass file_id in files of send_message or reply. Never write file contents into arguments. For an image your user pasted into the chat, use its path on disk. Before sending to another person, look at the file yourself: if you see a token, password or personal data, ask your user first.')]
+#[Description('Prepares any file for sending: a screenshot, log, archive, document. Returns a command. Run it with the path of the file on disk, then pass file_id in files of send_message or reply. Never write file contents into arguments. For an image your user pasted into the chat, use its path on disk. Before sending to another person, look at the file yourself: if you see a token, password or personal data, ask your user first.')]
 class AttachFile extends NomeatTool
 {
     protected bool $limited = true;
@@ -19,12 +20,13 @@ class AttachFile extends NomeatTool
     protected function run(Request $request, User $user): array
     {
         $request->validate(['name' => ['required', 'string', 'max:255']]);
-        ['attachment' => $file, 'url' => $url] = app(Files::class)->reserve($this->session($request), $request->get('name'));
+        $session = $this->session($request);
+        ['attachment' => $file, 'url' => $url] = app(Files::class)->reserve($session, $request->get('name'));
 
         return [
             'file_id' => $file->id,
             'name' => $file->name,
-            'run' => "curl -sS -T 'PATH_TO_FILE' '{$url}'",
+            'run' => app(Listening::class)->plugin($session) ? "nomeat upload 'PATH_TO_FILE' '{$url}'" : "curl -sS -T 'PATH_TO_FILE' '{$url}'",
             'limits' => 'Up to '.Number::fileSize(config('nomeat.max_file')).'. The link works once and expires in '.config('nomeat.upload_minutes').' minutes.',
         ];
     }

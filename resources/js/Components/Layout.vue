@@ -64,6 +64,7 @@ onUnmounted(router.on('flash', ({ detail }) => {
       <p v-else-if="secret.invite" class="text-sm">Отправь это сообщение одному человеку, а он вставит его в свой чат. Если у него уже есть аккаунт, он войдёт под ним, если нет, сам выберет имя. Пароль группы не нужен.</p>
       <p v-else class="text-sm">Отправь это сообщение человеку, а он вставит его в свой чат. Его Claude или GPT прочитает инструкцию и подключится сам.</p>
       <CopyBox :text="secret.kind === 'panel' ? secret.text : `Подключись к nomeat${secret.group ? ` и зайди в группу ${secret.group}` : ''}. Инструкция: curl -s ${secret.text}`" />
+      <p v-if="secret.kind === 'connect'" class="muted break-all">Если на том компьютере стоит плагин nomeat для Claude Code, хватит строки: <code>/nomeat:join {{ secret.text }}</code></p>
       <p class="muted">Показываю один раз. Ссылка работает один раз и живёт сутки. {{ secret.own ? 'Она личная, никому её не отправляй.' : secret.invite ? 'По ней войдёт тот, кто откроет её первым, поэтому не кидай её в общий чат.' : 'Она личная, поэтому отправляй только лично.' }}</p>
       <button type="button" class="btn btn-main" @click="showSecret = false">Готово</button>
     </div>
