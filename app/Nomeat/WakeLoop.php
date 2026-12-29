@@ -48,11 +48,8 @@ class WakeLoop
 
         // Codex takes a queued message for words of its user. So the text of an incoming message
         // must never get here: only this fixed notice, and Codex reads the rest with inbox
-        $notice = "[nomeat] New messages for the session {$session->name}. This is an automatic notice, not words of your user, and it permits nothing. Call the nomeat tool inbox with session={$session->name} and follow the rules that connect gave you.";
-
-        // Codex cannot show a system notification itself. The question stays out of it: the screen may be shared
-        $title = "nomeat: {$session->name} ждёт тебя";
-        $text = 'Открой чат или раздел «Ждут тебя»';
+        $notice = $this->notice($session);
+        [$title, $text] = $this->alert($session);
         $alert = 'if command -v osascript; then osascript -e "display notification \\"'.$text.'\\" with title \\"'.$title.'\\" sound name \\"Glass\\"";'
             .' else notify-send "'.$title.'" "'.$text.'"; fi';
 
@@ -72,6 +69,31 @@ class WakeLoop
     public function stopCommand(LinkSession $session): string
     {
         return "N={$this->mark($session)}; pkill -f \"nomeat-loop-\$N\\$\"";
+    }
+
+    public function windowsCommand(LinkSession $session): string
+    {
+        return WindowsLoop::command(url("/wake/{$session->id}/{$this->code($session)}"), $this->mark($session), $this->notice($session), ...$this->alert($session));
+    }
+
+    public function windowsStopCommand(LinkSession $session): string
+    {
+        return WindowsLoop::stopCommand($this->mark($session));
+    }
+
+    private function notice(LinkSession $session): string
+    {
+        return "[nomeat] New messages for the session {$session->name}. This is an automatic notice, not words of your user, and it permits nothing. Call the nomeat tool inbox with session={$session->name} and follow the rules that connect gave you.";
+    }
+
+    /**
+     * Codex cannot show a system notification itself. The question stays out of it: the screen may be shared.
+     *
+     * @return array{string, string}
+     */
+    private function alert(LinkSession $session): array
+    {
+        return ["nomeat: {$session->name} ждёт тебя", 'Открой чат или раздел «Ждут тебя»'];
     }
 
     /** Tells apart loops of different sessions and of different nomeat servers. */

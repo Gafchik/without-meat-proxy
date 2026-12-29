@@ -109,6 +109,8 @@ class AuthorsTest extends TestCase
         $connect('codex-mcp-client/0.180.0')->assertSee(['wake_command', 'CODEX_THREAD_ID', 'calling_your_user'])->assertDontSee('Monitor again');
         // With full access Codex cannot ask for more rights, and it used to give up at that
         $connect('codex-mcp-client/0.180.0')->assertSee(['If your approval policy is never, run it as an ordinary command', 'do not stop at that']);
+        // Codex does not say on which system it runs, so it gets both
+        $connect('codex-mcp-client/0.180.0')->assertSee(['wake_command_windows', 'stop_command_windows', 'curl.exe']);
         $connect('claude-code/2.1')->assertDontSee(['wake_command', '/listen/', 'Close code'])->assertSee(['/wake/', 'start Monitor again', 'Call inbox']);
         $connect('something-else/1')->assertDontSee(['wake_command', '/wake/'])->assertSee(['/listen/', 'Close code 4001']);
     }
