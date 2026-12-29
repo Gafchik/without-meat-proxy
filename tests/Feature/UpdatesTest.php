@@ -49,11 +49,11 @@ class UpdatesTest extends TestCase
         $open = $this->open($user, 'open');
         $this->open(User::factory()->create(), 'other');
         $this->open($user, 'closed', false);
-        $this->mock(Waker::class, fn ($mock) => $mock->shouldReceive('wake')->times(4));
+        $this->mock(Waker::class, fn ($mock) => $mock->shouldReceive('wake')->times(2));
 
-        $this->assertSame(2, $this->announce());
-        $this->travel(5)->minutes();
-        $this->assertSame(0, app(Updates::class)->announce());
+        // A new server has nothing to compare with, and without a change of the tools nobody is woken
+        $this->assertSame(0, $this->announce());
+        $this->assertSame(0, $this->announce());
 
         // The next deploy brings one tool, changes another one and drops a third
         $known = Cache::get('nomeat:announced');
@@ -75,6 +75,7 @@ class UpdatesTest extends TestCase
         $tool(Ack::class, ['message_ids' => [$message->id]])->assertOk();
         $tool(Inbox::class)->assertDontSee('list_tasks');
         $this->assertSame(2, Thread::where('kind', 'update')->count());
+        $this->assertSame(0, $this->announce());
     }
 
     public function test_chats_are_told_a_few_at_a_time(): void
@@ -86,9 +87,10 @@ class UpdatesTest extends TestCase
             $this->open($user, "chat {$n}");
         }
 
+        Cache::forever('nomeat:announced', ['tools' => ['old' => 'x']]);
         $this->assertSame(2, $this->announce());
         // Another deploy meanwhile: nobody misses the first message and nobody gets both at once
-        Cache::forever('nomeat:announced', ['tools' => ['x' => 'y'], 'rules' => '']);
+        Cache::forever('nomeat:announced', ['tools' => ['x' => 'y']]);
         $this->assertSame([2, 1, 0], [app(Updates::class)->announce(), app(Updates::class)->announce(), app(Updates::class)->announce()]);
         $this->assertSame(5, Message::distinct()->count('recipient_session_id'));
         $this->assertSame(5, Message::count());

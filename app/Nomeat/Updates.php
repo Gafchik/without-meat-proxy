@@ -58,7 +58,7 @@ class Updates
     }
 
     /**
-     * Runs every minute and does something only after a deploy that has changed what chats can do or how they should behave:
+     * Runs every minute and does something only after a deploy that has changed the tools. Anything else is not for the chats:
      * every message costs a turn of an open chat. Closed chats learn it when they connect. A few chats at a time,
      * so that they do not all come back to the server at once.
      *
@@ -85,10 +85,15 @@ class Updates
     /** @return array{text: string, sessions: list<int>}|null */
     private function next(): ?array
     {
-        $now = $this->abilities();
-        $before = Cache::get(self::ANNOUNCED);
+        $now = $this->tools();
+        $before = Cache::get(self::ANNOUNCED)['tools'] ?? null;
 
-        if ($before === $now) {
+        // A new server, or one that has lost its memory: there is nothing to compare with
+        if ($before === null) {
+            Cache::forever(self::ANNOUNCED, ['tools' => $now]);
+        }
+
+        if ($before === null || $before === $now) {
             return null;
         }
 
@@ -100,9 +105,9 @@ class Updates
         }
 
         Cache::forget($seen);
-        Cache::forever(self::ANNOUNCED, $now);
+        Cache::forever(self::ANNOUNCED, ['tools' => $now]);
 
-        return ['text' => $this->describe($before['tools'] ?? null, $now['tools']), 'sessions' => LinkSession::pluck('id')->all()];
+        return ['text' => $this->describe($before, $now), 'sessions' => LinkSession::pluck('id')->all()];
     }
 
     private function tell(LinkSession $session, string $text): void
@@ -123,8 +128,8 @@ class Updates
         $this->waker->wake($session->id);
     }
 
-    /** @return array{tools: array<string, string>, rules: string} */
-    private function abilities(): array
+    /** @return array<string, string> what chats know about every tool, by its name */
+    private function tools(): array
     {
         $tools = [];
 
@@ -135,27 +140,25 @@ class Updates
 
         ksort($tools);
 
-        return ['tools' => $tools, 'rules' => md5(implode('', array_map(fn (string $file) => md5_file(app_path("Mcp/{$file}.php")), ['NomeatServer', 'Tools/Connect', 'Tools/HowItWorks'])))];
+        return $tools;
     }
 
     /**
-     * @param  array<string, string>|null  $before
+     * @param  array<string, string>  $before
      * @param  array<string, string>  $now
      */
-    private function describe(?array $before, array $now): string
+    private function describe(array $before, array $now): string
     {
-        $parts = $before === null ? [] : array_filter([
+        $parts = array_filter([
             'New tools' => array_keys(array_diff_key($now, $before)),
             'Changed tools' => array_keys(array_diff_assoc(array_intersect_key($now, $before), $before)),
             'Removed tools' => array_keys(array_diff_key($before, $now)),
         ]);
 
-        return $parts === []
-            ? 'The tools or the rules of nomeat have changed.'
-            : implode("\n", array_map(fn (string $what, array $names) => "{$what}: ".implode(', ', $names), array_keys($parts), $parts));
+        return implode("\n", array_map(fn (string $what, array $names) => "{$what}: ".implode(', ', $names), array_keys($parts), $parts));
     }
 
-    /** Cheap, because it is asked with every call. Differs more often than the abilities do, which costs nobody a turn. */
+    /** Cheap, because it is asked with every call. Differs more often than the tools do, which costs nobody a turn. */
     private function code(): string
     {
         static $code = null;
