@@ -76,10 +76,18 @@ class Fridge
     }
 
     /**
-     * For the response of a tool the chat has called anyway, so it wakes nobody. Once a day for the same groups,
-     * in whichever chat comes first, and only about what has been lying for a while. No words of the senders.
+     * For the response of a tool the chat has called anyway, so it wakes nobody. No words of the senders.
+     * Whatever is said here is not repeated by the other chats of the person.
      */
     public function reminder(LinkSession $session): ?string
+    {
+        $parts = array_filter([$this->waiting($session), $this->stuck($session)]);
+
+        return $parts === [] ? null : implode(' ', $parts).' Do not write to your user only because of this, and do not start anything.';
+    }
+
+    /** Once a day for the same groups, and only about what has been lying for a while. */
+    private function waiting(LinkSession $session): ?string
     {
         $old = $this->tasks($session->user, true, $session)->where('status', 'shelved')->where('created_at', '<', now()->subDay())->reorder()->oldest('id')->get();
 
@@ -87,7 +95,22 @@ class Fridge
             return null;
         }
 
-        return "In the fridge of your user, waiting for more than a day: {$old->count()}, the oldest put there {$old->first()->created_at->locale('en')->diffForHumans()}. When you talk with them next and there is a pause, such as a finished piece of work, mention it in one sentence and offer to show them (list_tasks). Do not write to them only because of this, and do not start anything.";
+        return "In the fridge of your user, waiting for more than a day: {$old->count()}, the oldest put there {$old->first()->created_at->locale('en')->diffForHumans()}. When you talk with them next and there is a pause, such as a finished piece of work, mention it in one sentence and offer to show them (list_tasks).";
+    }
+
+    /** Taken long ago and nothing has happened since: perhaps it is finished, and the author still waits for the word. */
+    private function stuck(LinkSession $session): ?string
+    {
+        $days = config('nomeat.stuck_task_days');
+        $ids = $this->tasks($session->user, true, $session)->whereNotIn('status', [...Thread::FINISHED, 'shelved', 'open'])
+            ->where('updated_at', '<', now()->subDays($days))->reorder()->oldest('id')->pluck('id')
+            ->filter(fn (int $id) => Cache::add("nomeat:fridge-stuck:{$id}", true, now()->addDays($days)));
+
+        if ($ids->isEmpty()) {
+            return null;
+        }
+
+        return "Taken from the fridge, but nothing has happened there for more than {$days} days: thread {$ids->implode(', ')} (list_tasks shows what it is). At the next pause ask your user in one sentence whether it is finished. If it is, call set_status with status=done, and the author sees it; if they want to do it later, status=shelved; if it is not needed, status=declined. If they are still working on it, leave it as it is.";
     }
 
     /** The chat gets the task with everything written there; its person has already said yes. */

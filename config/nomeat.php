@@ -129,6 +129,9 @@ return [
 
     // How long a finished task is still shown in the fridge
     'finished_task_days' => 14,
+
+    // After how many days without any change a chat asks whether a taken task is finished
+    'stuck_task_days' => 3,
     // Where the plugin for Claude Code is published: a GitHub repository with .claude-plugin/marketplace.json
     'plugin' => env('NOMEAT_PLUGIN', 'Gafchik/without-meat-proxy'),
 
