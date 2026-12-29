@@ -71,6 +71,29 @@ class NomeatTest extends TestCase
         return LinkSession::where('user_id', $user->id)->where('name', $name)->sole();
     }
 
+    public function test_a_conversation_is_kept_in_one_thread(): void
+    {
+        $this->connect($this->zhenya, 'api');
+        $this->connect($this->vlad, 'front');
+        $this->connect($this->vlad, 'other');
+        foreach ([[$this->zhenya, 'api'], [$this->vlad, 'front'], [$this->vlad, 'other']] as [$user, $name]) {
+            $this->tool($user, JoinGroup::class, ['session' => $name, 'group' => 'mobius', 'password' => 'пароль-1'])->assertOk();
+        }
+        $this->send($this->zhenya, 'api', 'влад/front')->assertDontSee('same_conversation');
+        $thread = Thread::sole();
+        $this->tool($this->vlad, Inbox::class, ['session' => 'front'])->assertSee("reply with thread_id={$thread->id}");
+        $this->assertStringContainsString("reply with thread_id={$thread->id}", Frame::message(Message::sole()));
+
+        // Two subjects in a row are fine: nobody has answered yet
+        $this->send($this->zhenya, 'api', 'влад/front', 'другое')->assertDontSee('same_conversation');
+        $this->tool($this->vlad, Reply::class, ['session' => 'front', 'thread_id' => $thread->id, 'text' => 'ответ'])->assertOk()->assertDontSee('same_conversation');
+
+        $this->send($this->zhenya, 'api', 'влад/other', 'третье')->assertDontSee('same_conversation');
+        $this->send($this->zhenya, 'api', 'влад/front', 'ход')->assertSee(['same_conversation', "in thread {$thread->id}", 'thread_id='.Thread::max('id')]);
+        $this->travel(31)->minutes();
+        $this->send($this->zhenya, 'api', 'влад/front', 'завтра')->assertDontSee('same_conversation');
+    }
+
     private function send(User $user, string $session, string $to, string $text = 'привет')
     {
         return $this->tool($user, SendMessage::class, ['session' => $session, 'to' => $to, 'text' => $text]);

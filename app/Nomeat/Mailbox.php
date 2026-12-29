@@ -145,6 +145,22 @@ class Mailbox
         return $message;
     }
 
+    /** The thread in which the recipient has just written to the sender, when a message has started another one instead. */
+    public function ongoing(Message $message): ?Thread
+    {
+        $new = $message->thread;
+
+        if ($new->to_session_id === null) {
+            return null;
+        }
+
+        return Thread::where('kind', 'message')->where('group_id', $new->group_id)->whereKeyNot($new->id)->whereNotIn('status', Thread::FINISHED)
+            ->where(fn (Builder $q) => $q->where(['from_session_id' => $new->from_session_id, 'to_session_id' => $new->to_session_id])
+                ->orWhere(fn (Builder $q) => $q->where(['from_session_id' => $new->to_session_id, 'to_session_id' => $new->from_session_id])))
+            ->whereHas('messages', fn (Builder $q) => $q->where('recipient_session_id', $new->from_session_id)->where('created_at', '>', now()->subMinutes(30)))
+            ->latest('id')->first();
+    }
+
     public function reply(LinkSession $from, int $threadId, string $body, array $meta, ?string $status, bool $fromHuman, array $files = [], bool $approved = false, bool $filesApproved = false): Message|Outgoing
     {
         $thread = $this->wall->thread($from, $threadId);

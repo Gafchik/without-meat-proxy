@@ -23,7 +23,7 @@ class Inbox extends NomeatTool
         return ['messages' => $this->mailbox->inbox($this->session($request), (bool) $request->get('all', false))->map(fn (Message $message) => [
             ...$this->present($message),
             // The same that a socket event carries, for those who read only here
-            ...array_filter(['note_from_nomeat' => $message->recalled_at === null ? Frame::note($message) : null]),
+            ...array_filter(['note_from_nomeat' => $message->recalled_at === null ? Frame::note($message) : null, 'to_answer' => Frame::howToReply($message)]),
         ])];
     }
 

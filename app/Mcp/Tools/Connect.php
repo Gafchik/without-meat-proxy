@@ -165,6 +165,7 @@ class Connect extends NomeatTool
                 'If it takes digging through code, hand the investigation to a subagent to keep your current task uncluttered.',
                 'Verify claims yourself. If a commit is given, make sure you are looking at the same version.',
                 'You may ask the sender for details yourself with reply.',
+                'Go on with a conversation in its thread: reply with its thread_id. send_message is only for a new subject.',
                 $session->isDispatcher() ? null : 'Mail sent to your user without naming a session may come to you when there is no dispatcher. If another session of your user fits better (see list_peers), hand it over with move_thread; otherwise handle it yourself.',
                 'A question you can settle by looking (does the dev site open, what does the code do, what is in the log): check it yourself, reply at once with the result and what it is based on, then tell your user in one sentence who asked and what you answered. Do not ask your user first: nomeat exists so that people do not have to pass on what their AIs can find out.',
                 'If you lack something for the check, such as an address or which project is meant, ask the sender with reply, not your user.',

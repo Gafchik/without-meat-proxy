@@ -40,6 +40,10 @@ class Frame
             $lines[] = $note;
         }
 
+        if ($how = self::howToReply($message)) {
+            $lines[] = $how;
+        }
+
         foreach ($message->meta ?? [] as $key => $value) {
             $lines[] = "{$key}: ".self::oneLine((string) $value);
         }
@@ -65,6 +69,14 @@ class Frame
         }
 
         return implode("\n", $lines);
+    }
+
+    /** Said with every ordinary message: some AIs start a new thread for each answer. */
+    public static function howToReply(Message $message): ?string
+    {
+        return $message->recalled_at === null && $message->thread->kind === 'message'
+            ? "If it needs an answer: reply with thread_id={$message->thread_id}, not send_message."
+            : null;
     }
 
     /** What to do with special threads. Said here, so it works for sessions connected long ago. */
