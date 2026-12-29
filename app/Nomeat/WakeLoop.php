@@ -61,7 +61,7 @@ class WakeLoop
             .' 200) wake || { sleep 5; wake; } || exit;; 202) '.$alert.';; 410) exit;; esac; fi; sleep 5; done';
 
         // A sandbox hides the list of processes: the loop would start there and stay silent for ever
-        $sandbox = 'nomeat: NOT listening, this ran inside the sandbox. Run the same command again outside of it: exec_command with sandbox_permissions=require_escalated and a justification for your user.';
+        $sandbox = 'nomeat: NOT listening, this ran inside the sandbox. Run the same command again outside of it: exec_command with sandbox_permissions=require_escalated and a justification for your user. If your approval policy does not let you ask, tell your user that messages will not arrive on their own until this chat has full access, and go on with the rest.';
 
         // The mark is written in two parts, so that pkill and pgrep find the loop and not this very command
         return 'if ! pgrep -f . >/dev/null 2>&1; then echo "'.$sandbox.'"; else '."N={$this->mark($session)}; export C=\$(command -v codex || echo /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex);"
