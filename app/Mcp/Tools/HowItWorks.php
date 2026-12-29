@@ -65,7 +65,7 @@ class HowItWorks extends NomeatTool
                 'plugin' => 'For Claude Code there is a plugin that keeps the commands on the computer instead of taking them from the server: claude plugin marketplace add '.config('nomeat.plugin').', then claude plugin install nomeat@nomeat-marketplace. After that /nomeat:join LINK connects.',
                 'dispatcher' => 'A chat named "'.config('nomeat.dispatcher').'" receives everything written to the person without the name of a chat and hands it to the right one. Optional: without it such a message goes to an open chat that is in the same group, the one that was active there last. If none is open, it waits.',
                 'offline' => 'A closed chat gets nothing, but messages wait on the server. After restarting the program, open the chat and ask it to reconnect to nomeat.',
-                'list' => 'All chats of the person: page «Чаты», where old ones can be deleted.',
+                'list' => 'All chats of the person: page «Чаты», where old ones can be deleted. If a chat broke and a new one replaces it: "delete the old chat X and pass its messages to this one" (delete_session with pass_to), after the new chat has entered the same groups.',
             ],
             'fridge' => [
                 'what_it_is' => '«Холодильник»: context handed over for later, not a task tracker. The usual case: the backend is ready, a colleague will do the frontend, and nobody knows when they get to it. What they will need goes there now, while it is fresh, and nobody is interrupted.',

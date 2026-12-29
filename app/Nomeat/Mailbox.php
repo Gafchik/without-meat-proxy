@@ -445,10 +445,11 @@ class Mailbox
      * Removes the address of a chat that is gone; its threads and messages stay. False while it is online.
      * Unread messages count as handled, otherwise they would come up in other sessions. Only the
      * dispatcher's are kept: other people write there, and the next dispatcher picks them up.
+     * With an heir, the threads that it may see go on there, unread messages included.
      */
-    public function deleteSession(LinkSession $session): bool
+    public function deleteSession(LinkSession $session, ?LinkSession $heir = null): bool
     {
-        return DB::transaction(function () use ($session) {
+        $deleted = DB::transaction(function () use ($session, $heir) {
             $session = LinkSession::lockForUpdate()->find($session->id);
 
             if ($session === null) {
@@ -457,6 +458,14 @@ class Mailbox
 
             if ($this->presence->online($session)) {
                 return false;
+            }
+
+            if ($heir) {
+                foreach ($this->inheritable($session, $heir) as $thread) {
+                    $thread->update([($thread->from_session_id === $session->id ? 'from' : 'to').'_session_id' => $heir->id]);
+                    $thread->messages()->where('recipient_session_id', $session->id)->whereNull('acked_at')
+                        ->update(['recipient_session_id' => $heir->id, 'delivered_at' => null]);
+                }
             }
 
             if (! $session->isDispatcher()) {
@@ -469,6 +478,32 @@ class Mailbox
 
             return true;
         });
+
+        if ($deleted && $heir) {
+            $this->waker->wake($heir->id);
+        }
+
+        return $deleted;
+    }
+
+    /**
+     * Threads of a chat that another chat of the same person may go on with: only what belongs to the groups
+     * of that chat, and never a thread in which it is the other side already.
+     *
+     * @return Collection<int, Thread>
+     */
+    public function inheritable(LinkSession $from, LinkSession $heir): Collection
+    {
+        $groups = $this->groups->ofSession($heir)->modelKeys();
+        $inside = $this->wall->sessionsInside($heir)->contains(fn (LinkSession $session) => $session->is($from));
+
+        return Thread::where('kind', '!=', 'update')
+            ->where(fn (Builder $q) => $q->where('from_session_id', $from->id)->orWhere('to_session_id', $from->id))
+            ->where(fn (Builder $q) => $q->whereNull('from_session_id')->orWhere('from_session_id', '!=', $heir->id))
+            ->where(fn (Builder $q) => $q->whereNull('to_session_id')->orWhere('to_session_id', '!=', $heir->id))
+            ->where(fn (Builder $q) => $q->whereIn('group_id', $groups)
+                ->when($inside, fn (Builder $q) => $q->orWhere(fn (Builder $q) => $q->whereNull('group_id')->whereColumn('from_user_id', 'to_user_id'))))
+            ->get();
     }
 
     /** @return Collection<int, Message> */

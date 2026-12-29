@@ -80,6 +80,52 @@ class SessionsTest extends TestCase
         $this->assertNotSame($this->old->id, $this->open('gpt')->id);
     }
 
+    public function test_a_new_chat_takes_over_from_a_broken_one(): void
+    {
+        $vlad = User::factory()->create(['handle' => 'влад']);
+        $front = $this->open('front', $vlad);
+        $new = $this->open('new');
+        [$shop, $secret] = [app(Groups::class)->create($this->zhenya, 'shop', null, true), app(Groups::class)->create($this->zhenya, 'secret', null, true)];
+        foreach ([$shop, $secret] as $group) {
+            $group->members()->syncWithoutDetaching($vlad);
+            $group->sessions()->syncWithoutDetaching([$this->old->id, $front->id]);
+        }
+        $shop->sessions()->syncWithoutDetaching($new);
+        $write = fn (string $group) => app(Mailbox::class)->send($front, 'женя/gpt', $group, null, [], true, group: $group);
+        [$mail, $hidden] = [$write('shop'), $write('secret')];
+        $read = $write('shop');
+        $read->update(['acked_at' => now()]);
+        $own = $this->write($this->api, 'gpt');
+        $fromHeir = $this->write($new, 'gpt');
+
+        $this->remove(['name' => 'gpt'])->assertSee(['Unread messages (4)', 'pass_to']);
+        $this->remove(['name' => 'gpt', 'pass_to' => 'gpt'])->assertHasErrors(['another session']);
+        $this->remove(['name' => 'gpt', 'pass_to' => 'front'])->assertHasErrors(['has no session']);
+        // It is not told which group it is missing
+        $this->remove(['name' => 'gpt', 'pass_to' => 'new'])->assertSee(['threads (2), unread messages: 1', 'Unread messages (3)', 'join_group'])->assertDontSee('secret');
+        $this->assertModelExists($this->old);
+
+        $this->remove(['name' => 'gpt', 'pass_to' => 'new', 'confirm' => true])->assertOk()->assertSee(['"passed_to":"женя/new"', '"unread":1']);
+        $this->assertModelMissing($this->old);
+        $this->assertSame([$mail->id], app(Mailbox::class)->inbox($new, true)->pluck('id')->all());
+        $this->assertNull($hidden->thread->fresh()->to_session_id);
+        $this->assertNull($own->thread->fresh()->to_session_id);
+        $this->assertSame($new->id, $fromHeir->thread->fresh()->from_session_id);
+
+        // The conversation goes on: an answer in a thread that was read long ago comes to the new chat
+        $this->assertSame($new->id, app(Mailbox::class)->reply($front, $read->thread_id, 'ещё', [], null, true)->recipient_session_id);
+    }
+
+    public function test_a_chat_of_the_same_groups_gets_everything(): void
+    {
+        $own = $this->write($this->api, 'gpt');
+        $new = $this->open('new');
+
+        $this->remove(['name' => 'gpt', 'pass_to' => 'new'])->assertSee('No unread message is lost');
+        $this->remove(['name' => 'gpt', 'pass_to' => 'new', 'confirm' => true])->assertOk();
+        $this->assertSame([$own->id], app(Mailbox::class)->pendingFor($new)->pluck('id')->all());
+    }
+
     public function test_a_session_that_is_online_stays(): void
     {
         app(Presence::class)->mark($this->old->id);
