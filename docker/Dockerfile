@@ -8,7 +8,7 @@ RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY resources resources
 RUN npm run build
 
-FROM dunglas/frankenphp:1-php8.5@sha256:b4d48156eddb8f24b56b27f19d046745d2b27c7a576f2d762c31d02937361e93
+FROM dunglas/frankenphp:1-php8.5@sha256:844173728f930a0d5ce86a2b75255b32966b57842f2a302c63fa2c13db687ffb
 
 RUN install-php-extensions pdo_pgsql pcntl opcache zip intl
 # For the daily copy of the database, see backup.sh. The version has to be the one of the server.
